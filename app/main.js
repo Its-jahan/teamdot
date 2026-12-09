@@ -204,6 +204,7 @@ app.whenReady().then(async () => {
   });
   claude.status().catch(() => {});
   engine = new Engine({ store, tempo, settings, claude });
+  if (process.env.TEAMDOT_QUIET_SECONDS) engine.quietSeconds = Number(process.env.TEAMDOT_QUIET_SECONDS);
   const pkg = require("./package.json");
   updater = new Updater({
     repo: process.env.TEAMDOT_UPDATE_REPO || pkg.teamdot?.updateRepo, api: process.env.TEAMDOT_UPDATE_API,

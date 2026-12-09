@@ -22,7 +22,7 @@ xattr -cr /Applications/teamdot.app && codesign --force --deep -s - /Application
 
 1. Click **Sign in with Tempo**. Your browser opens Tempo's sign-in page.
 2. Sign in, then come back to teamdot.
-3. Optional: under **Tempo & AI**, click **Connect Claude**. teamdot installs Claude Code if needed and opens Claude's sign-in; sign in with your own Claude account. teamdot then runs `claude -p` (Haiku, no tools, nothing saved) for each new message and never sees your Claude login. Or paste a DeepSeek API key instead.
+3. Optional: under **Tempo & AI**, click **Connect Claude**. teamdot installs Claude Code if needed and opens Claude's sign-in; sign in with your own Claude account. teamdot never sees your Claude login. To keep your Claude usage low it writes one summary per conversation, once nobody has written for about 2 minutes. Because the messages come from other people, `claude -p` runs read-only: Haiku, every tool removed, no MCP servers, no user settings or hooks, a fresh empty folder, one turn, nothing saved. Or paste a DeepSeek API key instead.
 
 ## Settings file
 

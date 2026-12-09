@@ -94,15 +94,26 @@ class Claude extends EventEmitter {
   }
   cancel() { this.setupRun++; this.set({ step: this.state.loggedIn ? "ready" : "idle" }); }
 
-  // one triage call through the person's own Claude Code; small model, no tools, nothing saved
+  // One summary through the person's own Claude Code. It only reads and answers: the messages come from other
+  // people, so Claude Code runs with every tool removed, no MCP servers, no hooks/skills/plugins/CLAUDE.md
+  // (no user or project settings are loaded), in a brand-new empty folder, one turn, nothing saved.
+  static args(system) {
+    return ["-p", "--model", "haiku", "--system-prompt", system,
+      "--tools", "", "--disallowedTools", "*",            // no built-in tools at all
+      "--strict-mcp-config",                               // ignore every configured MCP server
+      "--setting-sources", "project",                      // skip ~/.claude settings (hooks, permissions); the empty folder has none
+      "--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk",
+      "--max-turns", "1", "--no-session-persistence", "--output-format", "json"];
+  }
+
   async ask(system, user) {
     const bin = this.findBin();
     if (!bin) return { error: "missing" };
-    fs.mkdirSync(this.workDir, { recursive: true });        // an empty folder, so no project files or CLAUDE.md are read
-    const sp = path.join(this.workDir, "triage-prompt.txt");
-    fs.writeFileSync(sp, system);
-    const r = await runOut(bin, ["-p", "--model", "haiku", "--system-prompt-file", sp, "--tools", "", "--max-turns", "1",
-      "--no-session-persistence", "--strict-mcp-config", "--output-format", "json"], { input: user, timeout: 120000, cwd: this.workDir });
+    fs.mkdirSync(this.workDir, { recursive: true });
+    const cwd = fs.mkdtempSync(path.join(this.workDir, "run-"));
+    let r;
+    try { r = await runOut(bin, Claude.args(system), { input: user, timeout: 120000, cwd }); }
+    finally { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {} }
     let j = null; try { j = JSON.parse(r.stdout.trim().split("\n").filter((l) => l.trim().startsWith("{")).pop()); } catch {}
     const text = `${j?.result || ""} ${r.stderr}`.toLowerCase();
     if (!j || j.is_error || r.code !== 0) {

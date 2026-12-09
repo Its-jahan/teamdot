@@ -14,6 +14,7 @@ class Engine extends EventEmitter {
     this.aiFetch = aiFetch; this.now = now || (() => Date.now() / 1000);
     this.state = { tempo: tempo.signedIn ? "connecting" : "signed_out", error: "", last_sync: store.get("last_sync", 0), ai: "off" };
     this.queue = []; this.busy = false; this.running = false; this.wake = new AbortController();
+    this.convs = new Map();
     this._aiState();
   }
 
@@ -30,6 +31,7 @@ class Engine extends EventEmitter {
   start() {
     if (this.running) return;
     this.running = true;
+    this.resumePending();
     this.syncLoop();
     this.remTimer = setInterval(() => this.checkReminders(), 5000);
     this.checkReminders();
@@ -81,50 +83,75 @@ class Engine extends EventEmitter {
   ingest(ev, { initial } = {}) {
     if (!ev || ev.outgoing || this.store.hasTempo(ev.tempo_id)) return null;
     if (!String(ev.body || ev.subject).trim()) return null;
-    const hasAI = this.provider() !== "off";
+    const fromTempo = !!(ev.priority && ev.summary);
+    const hasAI = this.provider() !== "off" && !fromTempo;
     const it = this.store.addItem({
       ...ev,
       summary: ev.summary || "",
-      priority: ev.priority && ev.summary ? ev.priority : hasAI ? "pending" : ev.priority || "unknown",
+      priority: fromTempo ? ev.priority : hasAI ? "pending" : ev.priority || "unknown",
     });
     // the backlog from the first sync is filed quietly: no notifications, already read
     const quiet = initial || this.now() - it.created > 15 * 60;
     if (initial) this.store.update(it.id, { read: 1 });
     this.emit("item", { id: it.id, new: !quiet });
-    if (hasAI) this.enqueue(it.id, quiet);
-    else if (!quiet) this.emit("triaged", this.triagedEvent(it.id, true));
+    // notify right away with the message itself; the AI summary comes later, once per conversation
+    if (!quiet) this.emit("triaged", this.triagedEvent(it.id, true));
+    if (hasAI) this.schedule(it, quiet);
     return it;
   }
 
-  enqueue(id, quiet) { this.queue.push({ id, quiet }); this.pump(); }
+  // ── one AI summary per conversation, when it goes quiet (saves the person's Claude usage) ──
+  convKey(it) { return it.conv ? `${it.source}:${it.conv}` : `${it.source}:${it.place || ""}:${it.is_group ? "" : it.sender}`; }
+  schedule(it, quiet) {
+    const key = this.convKey(it), now = Date.now();
+    const quietMs = (this.quietSeconds ?? 120) * 1000, maxMs = (this.maxWaitSeconds ?? 600) * 1000;
+    const c = this.convs.get(key) || { ids: [], first: now, quiet: true };
+    c.ids.push(it.id); c.quiet = c.quiet && quiet;
+    clearTimeout(c.timer);
+    // the backlog is summarised straight away; live chats wait until nobody has written for a while
+    const wait = quiet ? 1000 : Math.max(0, Math.min(quietMs, c.first + maxMs - now));
+    c.timer = setTimeout(() => { this.convs.delete(key); this.queue.push({ key, ids: c.ids, quiet: c.quiet }); this.pump(); }, wait);
+    this.convs.set(key, c);
+  }
+  // after a restart, conversations that were still waiting for a summary are picked up again
+  resumePending() { for (const it of this.store.d.items) if (it.priority === "pending") this.schedule(it, true); }
+
   async pump() {
     if (this.busy) return;
     this.busy = true;
     try {
       while (this.queue.length) {
-        const { id, quiet } = this.queue.shift();
-        await this.triage(id, quiet).catch(() => {});
+        const job = this.queue.shift();
+        await this.triage(job).catch(() => {});
       }
     } finally { this.busy = false; }
   }
 
-  async triage(id, quiet) {
-    const it = this.store.item(id); if (!it) return;
+  async triage({ key, ids, quiet }) {
+    const items = ids.map((id) => this.store.item(id)).filter(Boolean).sort((a, b) => a.created - b.created);
+    if (!items.length) return;
+    const last = items[items.length - 1];
     const cfg = this.settings.get().ai || {};
     const me = this.tempo.secrets.get()?.user?.name || "";
-    const t = this.provider() === "claude" ? await ai.triageClaude(this.claude, it, { me }) : await ai.triage(cfg, it, { me, fetchImpl: this.aiFetch });
+    const earlier = this.store.get(`conv:${key}`, "");
+    const built = ai.build(items, me, earlier);
+    const p = this.provider();
+    const t = p === "claude" ? await ai.triageClaude(this.claude, built) : p === "api" ? await ai.triage(cfg, built, { fetchImpl: this.aiFetch }) : null;
+    const unknown = () => { for (const it of items) if (it.priority === "pending") this.store.update(it.id, { priority: "unknown" }); };
     const bad = { key: "bad_key", claude_auth: "claude_auth", claude_limit: "claude_limit" }[t?.error];
-    if (bad) { this.setState({ ai: bad }); this.store.update(id, { priority: it.priority === "pending" ? "unknown" : it.priority }); }
-    else if (t?.error) { if (it.priority === "pending") this.store.update(id, { priority: "unknown" }); }
-    else if (t) {
+    if (bad) { this.setState({ ai: bad }); unknown(); }
+    else if (!t || t.error) unknown();
+    else {
       if (this.state.ai !== "on") this.setState({ ai: "on" });
-      const keepTempo = it.summary && it.priority !== "pending";
-      this.store.update(id, keepTempo ? { category: it.category || t.category } : { summary: t.summary, priority: t.priority, category: t.category });
-      for (const r of t.reminders) this.store.addReminder({ item_id: id, ...r });
+      // the conversation's summary and priority go on each of its new messages
+      for (const it of items) this.store.update(it.id, { summary: t.summary, priority: t.priority, category: t.category });
+      this.store.set(`conv:${key}`, t.summary.slice(0, 500));
+      for (const r of t.reminders) this.store.addReminder({ item_id: last.id, ...r });
       if (t.reminders.length) this.emit("reminders", {});
-    } else if (it.priority === "pending") this.store.update(id, { priority: "unknown" });
-    this.emit("item", { id });
-    if (!quiet) this.emit("triaged", this.triagedEvent(id, true));
+      // only an urgent conversation gets a second notification, now with the summary
+      if (!quiet && t.priority === "high") this.emit("escalate", this.triagedEvent(last.id, true));
+    }
+    for (const it of items) this.emit("item", { id: it.id });
   }
 
   triagedEvent(id, notify) {

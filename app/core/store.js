@@ -40,7 +40,7 @@ class Store {
   addItem(f) {
     const now = Date.now() / 1000;
     const it = {
-      id: this.d.nextId++, tempo_id: f.tempo_id ? String(f.tempo_id) : "", source: f.source || "other",
+      id: this.d.nextId++, tempo_id: f.tempo_id ? String(f.tempo_id) : "", source: f.source || "other", conv: f.conv || "",
       sender: f.sender || "", place: f.place || "", is_group: !!f.is_group, subject: f.subject || "",
       body: f.body || "", url: f.url || "", created: f.created || now, updated: now,
       summary: f.summary || "", priority: f.priority || "pending", category: f.category || "",

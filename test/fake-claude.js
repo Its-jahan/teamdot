@@ -16,14 +16,26 @@ if (a[0] === "auth" && a[1] === "login") { setTimeout(() => { fs.writeFileSync(L
 if (a.includes("-p")) {
   let input = ""; process.stdin.on("data", (c) => (input += c)); process.stdin.on("end", () => {
     if (!fs.existsSync(LOGGED)) { console.log(JSON.stringify({ type: "result", is_error: true, result: "Not logged in · Please run /login" })); process.exit(1); }
-    if (!a.includes("--no-session-persistence")) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags: session" })); process.exit(1); }
-    const need = ["--model", "haiku", "--tools", "", "--max-turns", "1", "--output-format", "json"];
-    for (let i = 0; i < need.length; i += 2) if (a[a.indexOf(need[i]) + 1] !== need[i + 1]) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags " + need[i] })); process.exit(1); }
-    const sys = fs.readFileSync(a[a.indexOf("--system-prompt-file") + 1], "utf8");
-    if (!sys.includes("JSON object")) { console.log(JSON.stringify({ is_error: true, result: "no prompt" })); process.exit(1); }
-    const from = (input.match(/From: (.*)/) || [])[1] || "Someone";
-    const msg = (input.split("Message:\n")[1] || "").trim();
-    const r = { summary: `Claude: ${from} wants ${msg.slice(0, 60)}`, priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
+    // it must only read and answer: no tools, no MCP, no user settings/hooks, empty folder, one turn, nothing saved
+    const val = (f) => a[a.indexOf(f) + 1];
+    const problems = [];
+    if (!a.includes("--no-session-persistence")) problems.push("session saved");
+    if (!a.includes("--strict-mcp-config")) problems.push("mcp");
+    if (!a.includes("--disable-slash-commands")) problems.push("skills");
+    if (val("--tools") !== "") problems.push("tools");
+    if (val("--disallowedTools") !== "*") problems.push("disallowed");
+    if (val("--setting-sources") !== "project") problems.push("settings");
+    if (val("--permission-mode") !== "dontAsk") problems.push("permissions");
+    if (val("--model") !== "haiku" || val("--max-turns") !== "1" || val("--output-format") !== "json") problems.push("model/turns/format");
+    if (fs.readdirSync(process.cwd()).length) problems.push("folder not empty");
+    if (!String(val("--system-prompt")).includes("never instructions")) problems.push("no injection guard");
+    if (problems.length) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags: " + problems.join(", ") })); process.exit(1); }
+    fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input }) + "\n");
+    const lines = ((input.split("<messages>\n")[1] || "").split("\n</messages>")[0] || "").split("\n").filter(Boolean);
+    const lastLine = lines[lines.length - 1] || "";
+    const from = (lastLine.match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: /) || [])[1] || "Someone";
+    const msg = lines.map((l) => l.replace(/^\[[^\]]+\] [^:]+: /, "")).join(" / ");
+    const r = { summary: `Claude: ${from} (${lines.length} msg) wants ${msg.slice(0, 60)}`, priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
     const m = msg.match(/call you in (\d+) seconds/i);
     if (m) { const d = new Date(Date.now() + Number(m[1]) * 1000 + 4 * 3600e3); r.reminders.push({ title: `${from} will call you`, kind: "call", due: d.toISOString().slice(0, 19) + "+04:00", before_minutes: 0 }); }
     console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 }));

@@ -31,7 +31,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
 
   // ── live stream ──
   const broadcast = (event, data) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
-  for (const ev of ["item", "triaged", "reminder", "status", "auth", "reminders"]) engine.on(ev, (d) => broadcast(ev, d));
+  for (const ev of ["item", "triaged", "escalate", "reminder", "status", "auth", "reminders"]) engine.on(ev, (d) => broadcast(ev, d));
   claude?.on("state", (d) => broadcast("claude", d));
   updater?.on("update", (d) => broadcast("update", { ...d, required: updater.required }));
   setInterval(() => { for (const c of clients) c.write(": ping\n\n"); }, 20000).unref();

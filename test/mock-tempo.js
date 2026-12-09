@@ -32,8 +32,9 @@ function aiReply(text) {
   const offset = "+04:00";
   const iso = (ms) => { const d = new Date(ms + 4 * 3600e3); return d.toISOString().slice(0, 19) + offset; };
   const r = { summary: "", priority: "normal", category: "message", reminders: [] };
-  const from = (text.match(/From: (.*)/) || [])[1] || "Someone";
-  const msg = (text.split("Message:\n")[1] || "").trim();
+  const lines = ((text.split("<messages>\n")[1] || "").split("\n</messages>")[0] || "").split("\n").filter(Boolean);
+  const from = ((lines[lines.length - 1] || "").match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: /) || [])[1] || "Someone";
+  const msg = lines.map((l) => l.replace(/^\[[^\]]+\] [^:]+: /, "")).join(" / ");
   r.summary = `${from} says: ${msg.slice(0, 80)}`;
   if (/urgent|asap|فوری/.test(t)) r.priority = "high";
   if (/lol|👍|ok thanks/.test(t)) r.priority = "low";

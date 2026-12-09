@@ -44,6 +44,8 @@ function normalizeEvent(e) {
   const subject = str(pick(e.subject, e.title, e.task, e.issue, ""));
   return {
     tempo_id: String(id),
+    // which conversation it belongs to (one AI summary per conversation)
+    conv: String(pickS(e.conversation_id, e.thread_id, chat.id, e.chat_id, e.file?.key, e.file_key, e.task?.id, e.issue?.id)),
     source: source.startsWith("tele") ? "telegram" : source.startsWith("figma") ? "figma" : source.startsWith("plane") ? "plane" : source,
     sender: str(pick(e.sender, e.from, e.author, e.actor, e.user)) || "Unknown",
     place: str(pick(chat.title, chat.name, e.group, e.file, e.project, e.place, "")),

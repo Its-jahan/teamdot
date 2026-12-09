@@ -9,7 +9,7 @@
 
   const SOURCE = { telegram: "Telegram", figma: "Figma", plane: "Plane" };
   const OPEN_IN = { telegram: "Open in Telegram", figma: "Open in Figma", plane: "Open in Plane" };
-  const PRIO = { high: "Urgent", normal: "Normal", low: "Low", pending: "Analyzing…", unknown: "Not analyzed" };
+  const PRIO = { high: "Urgent", normal: "Normal", low: "Low", pending: "Summary soon", unknown: "Not analyzed" };
   const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
   const fmtDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
 
@@ -239,7 +239,7 @@
         el("button", { class: "btn btn-s", type: "button", onclick: () => setStatus(d.status === "open" ? "done" : "open") }, icon("i-check"), d.status === "open" ? "Done" : "Reopen")));
 
     let ai;
-    if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "AI is summarizing this message…" });
+    if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "teamdot summarizes the whole conversation once it goes quiet for a couple of minutes, so your AI usage stays low." });
     else if (d.summary) ai = el("p", { class: "ai-summary", dir: "auto", text: d.summary });
     else { const on = S.me?.ai?.provider && S.me.ai.provider !== "off";
       ai = el("p", { class: "ai-pending" }, on ? "AI couldn’t summarize this message. The original is below." : "AI summaries are off. ",
@@ -321,6 +321,7 @@
     es.addEventListener("auth", (e) => { const a = JSON.parse(e.data); if (a.signedIn !== !!S.me?.signedIn) boot(); });
     es.addEventListener("item", (e) => onItemEvent(JSON.parse(e.data)));
     es.addEventListener("triaged", (e) => { const d = JSON.parse(e.data); onItemEvent(d); if (d.notify) maybeNotify(d); });
+    es.addEventListener("escalate", (e) => { const d = JSON.parse(e.data); onItemEvent(d); maybeNotify(d, true); });
     es.addEventListener("reminders", () => { loadReminders(); if (S.selected) refreshDetail(); });
     es.addEventListener("reminder", (e) => { const r = JSON.parse(e.data); showAlarm(r); loadReminders(); });
     es.addEventListener("reminder_closed", (e) => { closeAlarm(JSON.parse(e.data).id); loadReminders(); });
@@ -334,8 +335,10 @@
   }
   async function refreshDetail() { try { const d = await api(`/api/items/${S.selected}`); if (d.id === S.selected) { S.detail = d; renderDetail(); } } catch {} }
 
-  function maybeNotify(d) {
-    if (S.notified.has(d.id)) return; S.notified.add(d.id);
+  function maybeNotify(d, escalation) {
+    // an escalation is the AI finding a conversation urgent after its first notification already went out
+    const tag = (escalation ? "u" : "") + d.id;
+    if (S.notified.has(tag)) return; S.notified.add(tag);
     const p = d.priority, mode = S.prefs.notify;
     if (mode === "off" || p === "low" || (mode === "urgent" && p !== "high")) return;
     const urgent = p === "high";
