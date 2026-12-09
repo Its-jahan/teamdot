@@ -81,6 +81,7 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
 
   console.log("AI key + automatic reminder that rings");
   await win.click("#open-accounts");
+  await win.click("#ai-key-box > summary");
   await win.click(".ai-adv summary");
   await win.fill("#ai-base", MOCK + "/v1");
   await win.fill("#ai-model", "mock");

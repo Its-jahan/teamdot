@@ -61,16 +61,29 @@ function offsetISO(ts, tz) {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}${sign}${String(Math.floor(a / 60)).padStart(2, "0")}:${String(a % 60).padStart(2, "0")} (${parts.weekday})`;
 }
 
-async function triage(cfg, it, { me, fetchImpl = fetch } = {}) {
-  if (!cfg?.key) return null;
+function messages(it, me) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const user = [
     `Source: ${it.source}`, `From: ${it.sender}`, `Where: ${it.place || "-"} (${it.is_group ? "group chat" : "direct to the recipient"})`,
     it.subject ? `Subject: ${it.subject}` : "", `Received: ${offsetISO(it.created, tz)}, timezone ${tz}`, "", "Message:", String(it.body).slice(0, 6000),
   ].filter((x) => x !== "").join("\n");
+  return { system: prompt(me), user };
+}
+
+// through the person's own Claude Code (their Claude subscription)
+async function triageClaude(claude, it, { me } = {}) {
+  const { system, user } = messages(it, me);
+  const r = await claude.ask(system + "\nReply with the JSON object only, no other text.", user);
+  if (r.error) return { error: r.error === "auth" || r.error === "missing" ? "claude_auth" : r.error === "limit" ? "claude_limit" : "failed" };
+  return parse(r.text);
+}
+
+async function triage(cfg, it, { me, fetchImpl = fetch } = {}) {
+  if (!cfg?.key) return null;
+  const { system, user } = messages(it, me);
   const payload = {
     model: cfg.model || "deepseek-flash", temperature: 0.2, max_tokens: 700, response_format: { type: "json_object" },
-    messages: [{ role: "system", content: prompt(me) }, { role: "user", content: user }],
+    messages: [{ role: "system", content: system }, { role: "user", content: user }],
   };
   const base = String(cfg.base || "https://api.deepseek.com").replace(/\/+$/, "");
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -90,4 +103,4 @@ async function triage(cfg, it, { me, fetchImpl = fetch } = {}) {
   return null;
 }
 
-module.exports = { triage, parse, parseReminders, offsetISO };
+module.exports = { triage, triageClaude, messages, parse, parseReminders, offsetISO };

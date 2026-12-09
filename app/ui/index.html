@@ -152,7 +152,14 @@
   </section>
   <section class="acc">
     <h3>AI summaries and reminders</h3>
-    <p class="acc-desc">With an API key, teamdot summarises each message, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). DeepSeek costs about $0.0005 a message. Without a key you still get every message and notification.</p>
+    <p class="acc-desc">teamdot summarises each message, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). Without AI you still get every message and notification.</p>
+    <div class="ai-opt" id="ai-claude">
+      <div class="ai-opt-head"><strong>Use my Claude subscription</strong><span class="chip team-chip" id="cl-chip">Recommended</span></div>
+      <p class="acc-desc">Runs Claude Code on this computer with your own Claude plan (Pro or higher). You sign in on Claude’s own page; teamdot never sees your Claude login.</p>
+      <p class="cl-status" id="cl-status" role="status" aria-live="polite"></p>
+      <div class="acc-row"><button class="btn btn-s btn-primary" type="button" id="cl-go">Connect Claude</button><button class="btn btn-s btn-ghost" type="button" id="cl-cancel" hidden>Cancel</button></div>
+    </div>
+    <details class="ai-key-box" id="ai-key-box"><summary>Or use an API key instead</summary>
     <form id="ai-form" novalidate>
       <div class="field"><label for="ai-key">DeepSeek API key</label><input class="input" id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><p class="field-hint" id="ai-hint"></p></div>
       <details class="ai-adv"><summary>Use another provider</summary>
@@ -162,6 +169,7 @@
       <p class="form-error" id="ai-error" role="alert" hidden></p>
       <div class="acc-row"><button class="btn btn-s btn-primary" type="submit" id="ai-save">Save</button><button class="btn btn-s btn-ghost" type="button" id="ai-remove" hidden>Remove key</button></div>
     </form>
+    </details>
   </section>
 </dialog>
 <dialog id="reminders" aria-labelledby="rem-title">

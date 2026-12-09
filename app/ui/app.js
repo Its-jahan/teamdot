@@ -79,7 +79,7 @@
   const isNarrow = () => matchMedia("(max-width: 760px)").matches;
   // "Group name" for groups, "Direct" for private chats; Figma file / Plane project when there's no chat
   // the priority chip only means something once AI is on (or Tempo sent one)
-  const prioChip = (p) => (p === "unknown" && !S.me?.ai?.hasKey) ? null : el("span", { class: "chip prio", dataset: { p }, text: PRIO[p] || p });
+  const prioChip = (p) => (p === "unknown" && (!S.me?.ai?.provider || S.me.ai.provider === "off")) ? null : el("span", { class: "chip prio", dataset: { p }, text: PRIO[p] || p });
   const whereText = (it) => it.is_group ? (it.place || "Group") : it.source === "telegram" ? "Direct" : it.place || "";
 
   // ── sign in with Tempo ──
@@ -241,8 +241,9 @@
     let ai;
     if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "AI is summarizing this message…" });
     else if (d.summary) ai = el("p", { class: "ai-summary", dir: "auto", text: d.summary });
-    else ai = el("p", { class: "ai-pending" }, S.me?.ai?.hasKey ? "AI couldn’t summarize this message. The original is below." : "AI summaries are off. ",
-      !S.me?.ai?.hasKey && el("button", { type: "button", class: "link", onclick: openSettings }, "Add an API key"));
+    else { const on = S.me?.ai?.provider && S.me.ai.provider !== "off";
+      ai = el("p", { class: "ai-pending" }, on ? "AI couldn’t summarize this message. The original is below." : "AI summaries are off. ",
+        !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Turn on AI")); }
 
     const parts = [head,
       el("div", { class: "card ai-card" }, el("p", { class: "card-label" }, icon("i-spark"), "Summary"), ai),
@@ -303,6 +304,8 @@
     const b = $("#banner");
     if (st.tempo === "offline") { b.hidden = false; b.className = "banner error"; b.textContent = "Can’t reach Tempo right now. teamdot keeps trying; anything that arrives meanwhile will show up once it’s back."; }
     else if (st.ai === "bad_key") { b.hidden = false; b.className = "banner"; b.replaceChildren("Your AI key was rejected, so new messages aren’t summarized. ", el("button", { type: "button", class: "link", onclick: openSettings }, "Check the key")); }
+    else if (st.ai === "claude_auth") { b.hidden = false; b.className = "banner"; b.replaceChildren("Claude isn’t signed in on this computer any more, so new messages aren’t summarized. ", el("button", { type: "button", class: "link", onclick: () => { openSettings(); claudeSetup(); } }, "Sign in to Claude again")); }
+    else if (st.ai === "claude_limit") { b.hidden = false; b.className = "banner"; b.textContent = "You’ve reached your Claude usage limit for now, so new messages aren’t summarized. Messages and notifications still arrive."; }
     else b.hidden = true;
     if ($("#accounts").open) renderSettings();
   }
@@ -313,6 +316,7 @@
     es = new EventSource("/api/stream");
     es.addEventListener("hello", (e) => { const me = JSON.parse(e.data); if (S.me && S.me.signedIn && me.signedIn) { loadList({ quiet: true }); if (S.selected) refreshDetail(); } setStatus(me.status); });
     es.addEventListener("status", (e) => setStatus(JSON.parse(e.data)));
+    es.addEventListener("claude", (e) => { if (S.me) S.me.claude = JSON.parse(e.data); if (dlg.open) renderClaude(); });
     es.addEventListener("update", (e) => { const u = JSON.parse(e.data); if (S.me) S.me.update = u; renderUpdate(u); });
     es.addEventListener("auth", (e) => { const a = JSON.parse(e.data); if (a.signedIn !== !!S.me?.signedIn) boot(); });
     es.addEventListener("item", (e) => onItemEvent(JSON.parse(e.data)));
@@ -421,7 +425,7 @@
   }
   function renderReminderList() {
     const ul = $("#rem-list");
-    if (!S.reminders.length) { ul.replaceChildren(el("li", { class: "rem-empty", text: S.me?.ai?.hasKey ? "No upcoming reminders. When a message mentions a time — “I’ll call you in an hour”, “send it by tonight” — teamdot sets one automatically." : "No upcoming reminders. Use “Remind me” on any message. With an AI key, teamdot also sets them automatically from times people mention." })); return; }
+    if (!S.reminders.length) { ul.replaceChildren(el("li", { class: "rem-empty", text: S.me?.ai?.provider && S.me.ai.provider !== "off" ? "No upcoming reminders. When a message mentions a time — “I’ll call you in an hour”, “send it by tonight” — teamdot sets one automatically." : "No upcoming reminders. Use “Remind me” on any message. With AI turned on, teamdot also sets them automatically from times people mention." })); return; }
     ul.replaceChildren(...S.reminders.map((r) => el("li", { class: "rem", dataset: { status: r.status } },
       el("span", { class: "rem-title", dir: "auto", text: r.title }),
       el("span", { class: "rem-actions" },
@@ -521,9 +525,40 @@
     $("#ai-hint").textContent = m.ai.hasKey ? `Saved (ends ${m.ai.keyHint}). Paste a new key to replace it.` : "Stored encrypted on this computer and sent only to the AI provider.";
     $("#ai-key").placeholder = m.ai.hasKey ? "••••••••" + m.ai.keyHint.slice(1) : "sk-…";
     $("#ai-remove").hidden = !m.ai.hasKey;
+    if (fill) $("#ai-key-box").open = m.ai.provider === "api";
+    renderClaude();
     if (fill) { $("#ai-base").value = m.ai.base; $("#ai-model").value = m.ai.model; } // only when opened, never over typing
   }
-  function openSettings() { $("#ai-error").hidden = true; dlg.showModal(); renderSettings({ fill: true }); }
+  // ── "Use my Claude subscription" ──
+  function renderClaude() {
+    const c = S.me?.claude; if (!c) { $("#ai-claude").hidden = true; return; }
+    const using = S.me.ai.provider === "claude";
+    const st = $("#cl-status"), go = $("#cl-go"), cancel = $("#cl-cancel"), chip = $("#cl-chip");
+    const who = [c.email, c.plan && c.plan.charAt(0).toUpperCase() + c.plan.slice(1)].filter(Boolean).join(" · ");
+    cancel.hidden = c.step !== "login"; go.disabled = false; st.className = "cl-status";
+    if (c.step === "checking") { st.textContent = "Checking Claude Code on this computer…"; go.disabled = true; go.textContent = "Connecting…"; }
+    else if (c.step === "installing") { st.textContent = "Installing Claude Code from Anthropic. This takes a minute or two…"; go.disabled = true; go.textContent = "Installing…"; }
+    else if (c.step === "login") { st.textContent = "A Terminal window opened and your browser is showing Claude’s sign-in page. Sign in there, then come back. This updates by itself."; go.disabled = true; go.textContent = "Waiting for sign-in…"; }
+    else if (c.step === "error") { st.className = "cl-status err"; st.textContent = c.error; go.textContent = "Try again"; }
+    else if (using && c.loggedIn) { st.className = "cl-status ok"; st.textContent = `✓ Connected to Claude${who ? ` (${who})` : ""}. New messages are summarized with your plan.`; go.textContent = "Stop using Claude"; }
+    else if (c.loggedIn) { st.textContent = `Claude Code is signed in on this computer${who ? ` (${who})` : ""}.`; go.textContent = "Use Claude"; }
+    else if (using) { st.className = "cl-status err"; st.textContent = "Claude Code isn’t signed in, so messages aren’t summarized."; go.textContent = "Sign in to Claude"; }
+    else { st.textContent = c.installed ? "Claude Code is installed but not signed in." : "Claude Code isn’t installed yet. teamdot installs it for you."; go.textContent = "Connect Claude"; }
+    chip.textContent = using && c.loggedIn ? "On" : "Recommended";
+    go.classList.toggle("btn-primary", !(using && c.loggedIn)); // turning it off is the quiet action
+  }
+  async function claudeSetup() { try { await api("/api/claude/setup", { method: "POST" }); } catch { toast("Couldn’t start. Try again."); } }
+  $("#cl-go").addEventListener("click", async () => {
+    const c = S.me?.claude || {}, using = S.me?.ai?.provider === "claude";
+    try {
+      if (using && c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: S.me.ai.hasKey ? "api" : "off" } }); toast("Claude is off for teamdot."); renderSettings(); }
+      else if (c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: "claude" } }); toast("Claude is on. New messages will be summarized."); renderSettings(); }
+      else claudeSetup();
+    } catch { toast("That didn’t work. Try again."); }
+  });
+  $("#cl-cancel").addEventListener("click", () => api("/api/claude/cancel", { method: "POST" }).catch(() => {}));
+
+  function openSettings() { $("#ai-error").hidden = true; if (!dlg.open) dlg.showModal(); renderSettings({ fill: true }); api("/api/claude/status", { method: "POST" }).then((c) => { if (S.me) { S.me.claude = c; renderClaude(); } }).catch(() => {}); }
   $("#open-accounts").addEventListener("click", openSettings);
   dlg.addEventListener("close", () => { $("#ai-key").value = ""; });
   $("#acc-sync").addEventListener("click", async () => { try { await api("/api/retry", { method: "POST" }); toast("Syncing with Tempo…"); } catch {} });

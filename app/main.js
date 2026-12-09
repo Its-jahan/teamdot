@@ -8,6 +8,7 @@ const { Tempo } = require("./core/tempo");
 const { Engine } = require("./core/engine");
 const { createServer } = require("./core/http");
 const { Updater } = require("./core/updater");
+const { Claude } = require("./core/claude");
 
 const IS_MAC = process.platform === "darwin";
 const ASSETS = path.join(__dirname, "assets");
@@ -50,7 +51,7 @@ function secretFile(name) {
 
 const aiSecret = secretFile("ai.bin");
 const settings = {
-  get() { const c = readConfig(); return { ai: { base: c.ai?.base, model: c.ai?.model, key: aiSecret.get()?.key || "" } }; },
+  get() { const c = readConfig(); return { ai: { provider: c.ai?.provider, base: c.ai?.base, model: c.ai?.model, key: aiSecret.get()?.key || "" } }; },
   set({ ai }) {
     if (!ai) return;
     const { key, ...rest } = ai;
@@ -195,7 +196,14 @@ ipcMain.on("theme", (e, t) => {
 app.whenReady().then(async () => {
   const store = new Store(path.join(DATA(), "inbox.json"));
   const tempo = new Tempo({ config: tempoConfig(), secrets: secretFile("tempo.bin") });
-  engine = new Engine({ store, tempo, settings });
+  const claude = new Claude({
+    workDir: path.join(DATA(), "claude"),
+    bin: process.env.TEAMDOT_CLAUDE_BIN,                                                   // tests
+    installCmd: process.env.TEAMDOT_CLAUDE_INSTALL ? JSON.parse(process.env.TEAMDOT_CLAUDE_INSTALL) : undefined,
+    openTerminal: process.env.TEAMDOT_TEST_TERMINAL ? (bin, args) => { require("child_process").spawn(bin, args, { detached: true, stdio: "ignore" }).unref(); return Promise.resolve(); } : undefined,
+  });
+  claude.status().catch(() => {});
+  engine = new Engine({ store, tempo, settings, claude });
   const pkg = require("./package.json");
   updater = new Updater({
     repo: process.env.TEAMDOT_UPDATE_REPO || pkg.teamdot?.updateRepo, api: process.env.TEAMDOT_UPDATE_API,
@@ -211,7 +219,7 @@ app.whenReady().then(async () => {
     uiDir: path.join(__dirname, "ui"), store, tempo, engine, settings, version: VERSION,
     // tests: a headless "browser" that just follows Tempo's redirect back to us
     openExternal: (u) => (process.env.TEAMDOT_TEST_BROWSER ? fetch(u).then(() => {}) : shell.openExternal(u)),
-    onAuth: () => showWindow(), updater,
+    onAuth: () => showWindow(), updater, claude,
   });
   let port;
   try { port = await local.listen(readConfig().port || PREFERRED_PORT); }

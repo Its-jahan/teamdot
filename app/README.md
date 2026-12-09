@@ -5,7 +5,7 @@ teamdot is an always-on desktop inbox for Mac and Windows, connected to Tempo. I
 - No teamdot server, no Telegram bot, no database. The old VPS server isn't needed any more.
 - Your messages, reminders and notes are stored only on this computer. Your Tempo sign-in and AI key are encrypted with the OS keychain.
 - Desktop notifications go off for urgent messages, with a sound if you turn it on.
-- Optional AI with your own DeepSeek key: each message gets a short summary and a priority, and when a message mentions a time (“I'll call you in an hour”, “send it by tonight”), teamdot sets a reminder. When it's due, teamdot rings and brings its window to the front.
+- Optional AI, either with **your own Claude subscription** (Pro or higher, through Claude Code on your computer; one button installs it and you just sign in on Claude's page) or with a DeepSeek API key: each message gets a short summary and a priority, and when a message mentions a time (“I'll call you in an hour”, “send it by tonight”), teamdot sets a reminder. When it's due, teamdot rings and brings its window to the front.
 - The app lives in the menu bar (Mac) or system tray (Windows) and opens at login.
 
 ## Install
@@ -22,7 +22,7 @@ xattr -cr /Applications/teamdot.app && codesign --force --deep -s - /Application
 
 1. Click **Sign in with Tempo**. Your browser opens Tempo's sign-in page.
 2. Sign in, then come back to teamdot.
-3. Optional: under **Tempo & AI**, paste a DeepSeek API key to turn on summaries and automatic reminders.
+3. Optional: under **Tempo & AI**, click **Connect Claude**. teamdot installs Claude Code if needed and opens Claude's sign-in; sign in with your own Claude account. teamdot then runs `claude -p` (Haiku, no tools, nothing saved) for each new message and never sees your Claude login. Or paste a DeepSeek API key instead.
 
 ## Settings file
 

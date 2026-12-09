@@ -1,0 +1,77 @@
+// "Use my Claude subscription" end to end with a fake Claude Code: install → sign in → triage → reminder → signed out.
+"use strict";
+const path = require("path"), fs = require("fs");
+const { spawn } = require("child_process");
+const APP = path.join(__dirname, "../app");
+const { _electron } = require(path.join(APP, "node_modules/playwright-core"));
+const MOCK = "http://127.0.0.1:47700", DATA = "/tmp/td-claude-data", FC = "/tmp/fake-claude", BIN = "/tmp/fc-bin/claude", SHOTS = path.join(__dirname, "shots");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let pass = 0, fail = 0;
+const ok = (c, n, x = "") => { if (c) { pass++; console.log("  ✓", n); } else { fail++; console.log("  ✗", n, x); } };
+async function until(fn, ms = 10000) { const t = Date.now(); while (Date.now() - t < ms) { try { const v = await fn(); if (v) return v; } catch {} await sleep(200); } return null; }
+const post = (p, b) => fetch(MOCK + p, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(b) }).then((r) => r.json());
+const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textContent));
+
+async function launch() {
+  const app = await _electron.launch({
+    executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
+    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1",
+      TEAMDOT_CLAUDE_BIN: BIN, TEAMDOT_TEST_TERMINAL: "1", FAKE_CLAUDE_DIR: FC,
+      TEAMDOT_CLAUDE_INSTALL: JSON.stringify(["/bin/sh", "-c", `sleep 1; mkdir -p ${path.dirname(BIN)} && cp ${path.join(__dirname, "fake-claude.js")} ${BIN} && chmod +x ${BIN}`]) },
+  });
+  const win = await app.firstWindow(); await win.setViewportSize({ width: 1180, height: 760 }).catch(() => {});
+  return { app, win };
+}
+
+(async () => {
+  for (const d of [DATA, FC, path.dirname(BIN)]) fs.rmSync(d, { recursive: true, force: true });
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore" }); await sleep(600);
+  let { app, win } = await launch();
+  await until(() => win.isVisible("#login")); await win.click("#l-start"); await until(() => win.isVisible("#app"));
+
+  console.log("Connect Claude (not installed yet)");
+  await win.click("#open-accounts");
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("isn’t installed")), "says Claude Code isn't installed yet");
+  await win.screenshot({ path: `${SHOTS}/20-claude-not-installed.png` });
+  await win.click("#cl-go");
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("Installing")), "installs Claude Code");
+  await win.screenshot({ path: `${SHOTS}/21-claude-installing.png` });
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("Terminal window"), 15000), "then asks to sign in in Terminal + browser");
+  await win.screenshot({ path: `${SHOTS}/22-claude-login.png` });
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("Connected to Claude"), 20000), "detects the sign-in by itself");
+  ok((await win.textContent("#cl-status")).includes("jahan@blazing.market · Pro"), "shows account and plan", await win.textContent("#cl-status"));
+  ok((await win.textContent("#cl-chip")) === "On", "marked On");
+  await win.screenshot({ path: `${SHOTS}/23-claude-connected.png` });
+  ok(!fs.readFileSync(path.join(DATA, "config.json"), "utf8").match(/token|oauth|session/i), "teamdot stores no Claude credentials");
+  await win.keyboard.press("Escape");
+
+  console.log("Messages are summarized through Claude Code");
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { type: "private", title: "Ale" }, sender: { name: "Ale" }, text: "Jahan I'll call you in 6 seconds" } });
+  ok(await until(async () => (await rows(win)).some((t) => t.includes("Claude: Ale wants"))), "summary comes from Claude");
+  const call = fs.readFileSync(path.join(FC, "calls.log"), "utf8").split("\n").filter(Boolean).map(JSON.parse).find((a) => a.includes("-p"));
+  ok(call && call.includes("haiku") && call.includes("--no-session-persistence"), "uses Haiku, no tools, nothing saved", JSON.stringify(call));
+  ok(await until(() => win.isVisible("#alarm"), 15000), "reminder from Claude rings");
+  await win.click("#alarm-done");
+
+  console.log("Restart keeps Claude on");
+  await app.close(); ({ app, win } = await launch()); await until(() => win.isVisible("#app"));
+  ok((await win.evaluate(() => fetch("/api/me").then((r) => r.json()))).ai.provider === "claude", "provider is still Claude");
+
+  console.log("Claude signed out → banner → sign in again");
+  fs.rmSync(path.join(FC, "logged-in"));
+  await post("/mock/push", { user: "jahan", event: { source: "figma", file: { name: "BB" }, sender: "Amir", text: "urgent: fix the CTA" } });
+  ok(await until(async () => (await win.textContent("#banner")).includes("Sign in to Claude again"), 15000), "banner asks to sign in to Claude again");
+  await win.screenshot({ path: `${SHOTS}/24-claude-signed-out-banner.png` });
+  await win.click('#banner button');
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("Connected to Claude"), 20000), "one click signs in again");
+  ok(await until(() => win.isHidden("#banner")), "banner goes away");
+
+  console.log("Stop using Claude");
+  await win.click("#cl-go");
+  ok(await until(async () => (await win.evaluate(() => fetch("/api/me").then((r) => r.json()))).ai.provider === "off"), "turned off");
+  ok((await win.textContent("#cl-go")) === "Use Claude", "button offers to turn it back on");
+
+  await app.close(); mock.kill();
+  console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(2); });

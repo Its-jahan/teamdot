@@ -1,7 +1,7 @@
 {
   "name": "teamdot",
   "productName": "teamdot",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Your own Tempo inbox on the desktop: Telegram, Figma and Plane, with AI triage and reminders",
   "main": "main.js",
   "author": "teamdot",

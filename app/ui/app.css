@@ -393,3 +393,18 @@ button.conn:hover { color: var(--fg); }
 .update-card .btn-primary { width: 100%; min-height: 44px; font-size: var(--fs-14); }
 .update-card .form-error { margin: 0 0 var(--space-12); }
 .acc-facts .link { padding: 0; min-height: 0; font-size: var(--fs-13); margin-inline-start: var(--space-8); }
+
+/* ── AI: own Claude subscription ── */
+.ai-opt { border: 1px solid var(--line-strong); border-radius: var(--radius-16); padding: var(--space-16); margin: 0 0 var(--space-12);
+  background: linear-gradient(135deg, var(--accent-bg), transparent 75%), var(--surface); }
+.ai-opt-head { display: flex; align-items: center; gap: var(--space-8); margin-bottom: var(--space-4); }
+.ai-opt-head strong { font-weight: 600; font-size: var(--fs-14); }
+.ai-opt .acc-desc { margin-bottom: var(--space-10); }
+.cl-status { margin: 0 0 var(--space-12); font-size: var(--fs-13); color: var(--fg-2); }
+.cl-status:empty { display: none; }
+.cl-status.ok { color: var(--good); }
+.cl-status.err { color: var(--crit); }
+.ai-key-box { margin-top: var(--space-4); }
+.ai-key-box > summary { cursor: pointer; font-size: var(--fs-13); color: var(--muted); padding: var(--space-4) 0; width: fit-content; }
+.ai-key-box > summary:hover { color: var(--fg-2); }
+.ai-key-box[open] > summary { margin-bottom: var(--space-12); }

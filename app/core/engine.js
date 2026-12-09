@@ -7,9 +7,10 @@ const ai = require("./ai");
 const sleep = (ms, signal) => new Promise((res) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true }); });
 
 class Engine extends EventEmitter {
-  constructor({ store, tempo, settings, aiFetch, now }) {
+  constructor({ store, tempo, settings, aiFetch, now, claude }) {
     super();
-    this.store = store; this.tempo = tempo; this.settings = settings; // settings.get() -> { ai: {key, base, model} }
+    this.store = store; this.tempo = tempo; this.settings = settings; // settings.get() -> { ai: {provider, key, base, model} }
+    this.claude = claude || null;
     this.aiFetch = aiFetch; this.now = now || (() => Date.now() / 1000);
     this.state = { tempo: tempo.signedIn ? "connecting" : "signed_out", error: "", last_sync: store.get("last_sync", 0), ai: "off" };
     this.queue = []; this.busy = false; this.running = false; this.wake = new AbortController();
@@ -17,7 +18,14 @@ class Engine extends EventEmitter {
   }
 
   setState(patch) { Object.assign(this.state, patch); this.emit("status", { ...this.state }); }
-  _aiState() { this.state.ai = this.settings.get().ai?.key ? (this.state.ai === "bad_key" ? "bad_key" : "on") : "off"; }
+  // which AI summarises messages: the person's own Claude (Claude Code), an API key, or nothing
+  provider() {
+    const a = this.settings.get().ai || {};
+    if (a.provider === "claude" && this.claude) return "claude";
+    if (a.provider === "off") return "off";
+    return a.key ? "api" : "off";
+  }
+  _aiState() { const p = this.provider(); this.state.ai = p === "off" ? "off" : "on"; this.state.ai_provider = p; }
 
   start() {
     if (this.running) return;
@@ -73,7 +81,7 @@ class Engine extends EventEmitter {
   ingest(ev, { initial } = {}) {
     if (!ev || ev.outgoing || this.store.hasTempo(ev.tempo_id)) return null;
     if (!String(ev.body || ev.subject).trim()) return null;
-    const hasAI = !!this.settings.get().ai?.key;
+    const hasAI = this.provider() !== "off";
     const it = this.store.addItem({
       ...ev,
       summary: ev.summary || "",
@@ -104,8 +112,10 @@ class Engine extends EventEmitter {
     const it = this.store.item(id); if (!it) return;
     const cfg = this.settings.get().ai || {};
     const me = this.tempo.secrets.get()?.user?.name || "";
-    const t = await ai.triage(cfg, it, { me, fetchImpl: this.aiFetch });
-    if (t?.error === "key") { this.setState({ ai: "bad_key" }); this.store.update(id, { priority: it.priority === "pending" ? "unknown" : it.priority }); }
+    const t = this.provider() === "claude" ? await ai.triageClaude(this.claude, it, { me }) : await ai.triage(cfg, it, { me, fetchImpl: this.aiFetch });
+    const bad = { key: "bad_key", claude_auth: "claude_auth", claude_limit: "claude_limit" }[t?.error];
+    if (bad) { this.setState({ ai: bad }); this.store.update(id, { priority: it.priority === "pending" ? "unknown" : it.priority }); }
+    else if (t?.error) { if (it.priority === "pending") this.store.update(id, { priority: "unknown" }); }
     else if (t) {
       if (this.state.ai !== "on") this.setState({ ai: "on" });
       const keepTempo = it.summary && it.priority !== "pending";
