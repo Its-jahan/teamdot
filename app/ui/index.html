@@ -146,6 +146,7 @@
       <dt>Status</dt><dd id="acc-tempo-state"></dd>
       <dt>Last sync</dt><dd id="acc-tempo-sync"></dd>
       <dt>Server</dt><dd id="acc-tempo-base" dir="ltr"></dd>
+      <dt>teamdot</dt><dd><span id="acc-version"></span> <button type="button" class="link" id="acc-update">Check for updates</button></dd>
     </dl>
     <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button></div>
   </section>
@@ -181,6 +182,19 @@
     <button class="btn btn-ghost" id="alarm-open" type="button">Open message</button>
   </div>
 </dialog>
+<!-- required update: blocks the app until it's installed -->
+<div class="update-screen" id="update" role="dialog" aria-modal="true" aria-labelledby="up-title" aria-describedby="up-lead" hidden>
+  <div class="update-card glass">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>teamdot</div>
+    <h1 id="up-title">Update to new version</h1>
+    <p class="lead" id="up-lead"></p>
+    <p class="up-ver" dir="ltr"><span id="up-from"></span><span aria-hidden="true">→</span><b id="up-to"></b></p>
+    <div class="up-notes" id="up-notes" hidden></div>
+    <div class="progress" id="up-progress" role="progressbar" aria-label="Downloading the update" aria-valuemin="0" aria-valuemax="100" hidden><span id="up-bar"></span></div>
+    <p class="form-error" id="up-error" role="alert" hidden></p>
+    <button class="btn btn-primary" id="up-go" type="button">Update to new version</button>
+  </div>
+</div>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script src="/static/app.js"></script>
 </body>

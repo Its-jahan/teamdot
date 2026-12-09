@@ -88,7 +88,7 @@
     const err = $("#l-error"); err.hidden = !msg; err.textContent = msg || "";
     $("#l-wait").hidden = true;
     const b = $("#l-start"); b.disabled = false; b.textContent = "Sign in with Tempo";
-    b.focus();
+    if ($("#update").hidden) b.focus();
     S.items = []; S.selected = null; S.detail = null; S.counts = {}; desk?.setBadge?.(0);
   }
   async function startLogin() {
@@ -114,6 +114,7 @@
     try { S.me = await api("/api/me"); }
     catch { showLogin("teamdot couldn’t start its inbox. Quit and open it again."); return; }
     startStream();
+    renderUpdate(S.me.update);
     if (!S.me.signedIn) { showLogin(S.me.status?.error || ""); return; }
     $("#login").hidden = true; $("#app").hidden = false;
     const name = S.me.user?.name || "You";
@@ -312,6 +313,7 @@
     es = new EventSource("/api/stream");
     es.addEventListener("hello", (e) => { const me = JSON.parse(e.data); if (S.me && S.me.signedIn && me.signedIn) { loadList({ quiet: true }); if (S.selected) refreshDetail(); } setStatus(me.status); });
     es.addEventListener("status", (e) => setStatus(JSON.parse(e.data)));
+    es.addEventListener("update", (e) => { const u = JSON.parse(e.data); if (S.me) S.me.update = u; renderUpdate(u); });
     es.addEventListener("auth", (e) => { const a = JSON.parse(e.data); if (a.signedIn !== !!S.me?.signedIn) boot(); });
     es.addEventListener("item", (e) => onItemEvent(JSON.parse(e.data)));
     es.addEventListener("triaged", (e) => { const d = JSON.parse(e.data); onItemEvent(d); if (d.notify) maybeNotify(d); });
@@ -515,6 +517,7 @@
     $("#acc-tempo-state").textContent = STATE_LONG[m.status.tempo] + (m.status.tempo === "offline" && m.status.error ? ` · ${m.status.error}` : "");
     $("#acc-tempo-sync").textContent = m.status.last_sync ? `${ago(m.status.last_sync)} (${fmtDate.format(new Date(m.status.last_sync * 1000))})` : "Not yet";
     $("#acc-tempo-base").textContent = m.tempo.base.replace(/^https?:\/\//, "");
+    $("#acc-version").textContent = `Version ${m.version}`;
     $("#ai-hint").textContent = m.ai.hasKey ? `Saved (ends ${m.ai.keyHint}). Paste a new key to replace it.` : "Stored encrypted on this computer and sent only to the AI provider.";
     $("#ai-key").placeholder = m.ai.hasKey ? "••••••••" + m.ai.keyHint.slice(1) : "sk-…";
     $("#ai-remove").hidden = !m.ai.hasKey;
@@ -535,6 +538,38 @@
   });
   $("#ai-remove").addEventListener("click", async () => {
     try { S.me = await api("/api/settings/ai", { method: "POST", body: { key: "" } }); toast("AI key removed."); renderSettings(); $("#ai-key").focus(); } catch {}
+  });
+
+  // ── required update ──
+  function renderUpdate(u) {
+    if (!u) return;
+    const box = $("#update"), show = !!u.required;
+    const was = !box.hidden;
+    box.hidden = !show;
+    $("#app").inert = show; $("#login").inert = show;
+    if (!show) return;
+    $("#up-from").textContent = u.current; $("#up-to").textContent = u.latest;
+    const notes = String(u.notes || "").replace(/\r/g, "").trim();
+    $("#up-notes").hidden = !notes; $("#up-notes").textContent = notes;
+    const go = $("#up-go"), err = $("#up-error"), prog = $("#up-progress");
+    err.hidden = u.status !== "error"; err.textContent = u.status === "error" ? `The update didn’t finish: ${u.error}` : "";
+    prog.hidden = !["downloading", "installing"].includes(u.status);
+    const pct = Math.round((u.progress || 0) * 100);
+    $("#up-bar").style.width = pct + "%"; prog.setAttribute("aria-valuenow", String(pct));
+    if (u.status === "downloading") { go.disabled = true; go.textContent = `Downloading… ${pct}%`; $("#up-lead").textContent = "Downloading the new version. Keep teamdot open."; }
+    else if (u.status === "installing") { go.disabled = true; go.textContent = "Restarting teamdot…"; $("#up-lead").textContent = "Installing. teamdot will close and open again by itself in a few seconds."; }
+    else {
+      go.disabled = false; go.textContent = u.status === "error" ? "Try again" : "Update to new version";
+      $("#up-lead").textContent = `teamdot ${u.latest} is ready. You need to update to keep using teamdot. It takes about a minute, and teamdot restarts by itself.`;
+    }
+    if (!was) go.focus();
+  }
+  $("#up-go").addEventListener("click", async () => { $("#up-go").disabled = true; try { await api("/api/update/install", { method: "POST" }); } catch (e) { renderUpdate({ ...(S.me?.update || {}), status: "error", error: e.message, required: true }); } });
+  $("#acc-update").addEventListener("click", async () => {
+    const b = $("#acc-update"); b.disabled = true; b.textContent = "Checking…";
+    try { const u = await api("/api/update/check", { method: "POST" }); renderUpdate(u); if (!u.required) toast(`You have the latest version (${u.current}).`); }
+    catch { toast("Couldn’t check for updates. Try again later."); }
+    finally { b.disabled = false; b.textContent = "Check for updates"; }
   });
 
   // ── keyboard ──

@@ -14,7 +14,7 @@ function page(title, text, ok) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>teamdot</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#151413;color:#f3efe8;font:15px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}main{max-width:420px;padding:32px;border:1px solid #ffffff17;border-radius:24px;background:#ffffff0a}h1{font-weight:400;font-size:24px;margin:0 0 8px;color:${c}}p{margin:0;color:#dad5cc}</style><main><h1>${title}</h1><p>${text}</p></main>`;
 }
 
-function createServer({ uiDir, store, tempo, engine, settings, version, openExternal, onAuth }) {
+function createServer({ uiDir, store, tempo, engine, settings, version, openExternal, onAuth, updater }) {
   const key = crypto.randomBytes(24).toString("hex");
   const clients = new Set();
   let port = 0;
@@ -32,6 +32,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
   // ── live stream ──
   const broadcast = (event, data) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
   for (const ev of ["item", "triaged", "reminder", "status", "auth", "reminders"]) engine.on(ev, (d) => broadcast(ev, d));
+  updater?.on("update", (d) => broadcast("update", { ...d, required: updater.required }));
   setInterval(() => { for (const c of clients) c.write(": ping\n\n"); }, 20000).unref();
 
   const itemOut = (id) => { const it = store.item(id); return it ? { ...it, reminders: store.remindersFor(id) } : null; };
@@ -40,7 +41,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
     const a = settings.get().ai || {};
     return { signedIn: tempo.signedIn, user: s?.user || null, version, status: { ...engine.state },
       ai: { hasKey: !!a.key, base: a.base || "https://api.deepseek.com", model: a.model || "deepseek-flash", keyHint: a.key ? "…" + String(a.key).slice(-4) : "" },
-      tempo: { base: tempo.c.base } };
+      tempo: { base: tempo.c.base }, update: updater ? { ...updater.state, required: updater.required } : null };
   };
 
   async function api(req, res, url) {
@@ -66,6 +67,8 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       return send(res, 200, { ok: true });
     }
     if (p === "/api/retry" && m === "POST") { engine.kick(); return send(res, 200, { ok: true }); }
+    if (p === "/api/update/check" && m === "POST") { if (!updater) return err(res, 404, "no updater"); await updater.check(); return send(res, 200, { ...updater.state, required: updater.required }); }
+    if (p === "/api/update/install" && m === "POST") { if (!updater?.required) return err(res, 409, "No update to install."); updater.install(); return send(res, 200, { ok: true }); }
 
     if (p === "/api/settings/ai" && m === "POST") {
       const b = await body(req);

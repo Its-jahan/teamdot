@@ -7,6 +7,7 @@ const { Store } = require("./core/store");
 const { Tempo } = require("./core/tempo");
 const { Engine } = require("./core/engine");
 const { createServer } = require("./core/http");
+const { Updater } = require("./core/updater");
 
 const IS_MAC = process.platform === "darwin";
 const ASSETS = path.join(__dirname, "assets");
@@ -17,7 +18,7 @@ const CONFIG = () => path.join(DATA(), "config.json");
 const START_HIDDEN = process.argv.includes("--hidden") || app.getLoginItemSettings().wasOpenedAsHidden;
 const PREFERRED_PORT = 47615; // stable, so Tempo sees the same sign-in redirect address every time
 
-let win = null, tray = null, quitting = false, unread = 0, local = null, engine = null, appUrl = "";
+let win = null, tray = null, quitting = false, unread = 0, local = null, engine = null, updater = null, appUrl = "";
 const liveNotifications = new Set();
 
 // ── config (plain) + secrets (encrypted with the OS keychain via safeStorage) ──
@@ -127,6 +128,7 @@ function buildTrayMenu() {
     { label: "Reload window", click: () => { showWindow(); win.loadURL(appUrl); } },
     { type: "separator" },
     { label: `teamdot ${VERSION}`, enabled: false },
+    { label: "Check for updates", click: () => { showWindow(); updater?.check(); } },
     { label: "Quit teamdot", click: () => { quitting = true; app.quit(); } },
   ]);
 }
@@ -194,11 +196,22 @@ app.whenReady().then(async () => {
   const store = new Store(path.join(DATA(), "inbox.json"));
   const tempo = new Tempo({ config: tempoConfig(), secrets: secretFile("tempo.bin") });
   engine = new Engine({ store, tempo, settings });
+  const pkg = require("./package.json");
+  updater = new Updater({
+    repo: process.env.TEAMDOT_UPDATE_REPO || pkg.teamdot?.updateRepo, api: process.env.TEAMDOT_UPDATE_API,
+    version: VERSION, workDir: path.join(DATA(), "updates"), assetName: process.env.TEAMDOT_UPDATE_ASSET,
+    quit: () => { quitting = true; try { engine.store.flush(); } catch {} app.quit(); },
+  });
+  let announced = "";
+  updater.on("update", (st) => {
+    // a new version is required: bring the window up once so nobody misses it
+    if (st.status === "available" && announced !== st.latest) { announced = st.latest; showWindow(); notify({ title: "teamdot update required", body: `Version ${st.latest} is ready. Open teamdot and click “Update to new version”.`, urgent: true }); }
+  });
   local = createServer({
     uiDir: path.join(__dirname, "ui"), store, tempo, engine, settings, version: VERSION,
     // tests: a headless "browser" that just follows Tempo's redirect back to us
     openExternal: (u) => (process.env.TEAMDOT_TEST_BROWSER ? fetch(u).then(() => {}) : shell.openExternal(u)),
-    onAuth: () => showWindow(),
+    onAuth: () => showWindow(), updater,
   });
   let port;
   try { port = await local.listen(readConfig().port || PREFERRED_PORT); }
@@ -209,7 +222,9 @@ app.whenReady().then(async () => {
   if (!readConfig().launchAtLoginSet) setLaunchAtLogin(true);
   createWindow();
   createTray();
-  powerMonitor.on("resume", () => { engine.kick(); engine.checkReminders(); });
+  powerMonitor.on("resume", () => { engine.kick(); engine.checkReminders(); updater.check(); });
+  setTimeout(() => updater.check(), 3000);
+  setInterval(() => updater.check(), Number(process.env.TEAMDOT_UPDATE_EVERY_MS) || 3 * 3600e3);
   if (IS_MAC) app.on("activate", showWindow);
 });
 app.on("before-quit", () => { quitting = true; try { engine?.store.flush(); } catch {} });
