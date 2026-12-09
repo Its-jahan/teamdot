@@ -1,15 +1,19 @@
 # Builds teamdot for Mac (Apple Silicon + Intel) and Windows and publishes a GitHub Release.
 # Every installed teamdot checks the latest release and makes its user update ("Update to new version").
 #
-# Release a new version: Actions → Release → Run workflow → enter the version (e.g. 2.2.0).
-# Or push a tag: git tag v2.2.0 && git push origin v2.2.0
+# Release a new version: Actions → Release → Run workflow → enter the version (e.g. 2.4.0).
+#   or: gh workflow run release.yml -f version=2.4.0 -f notes="What changed"
+#   or push a tag: git tag v2.4.0 && git push origin v2.4.0
+#
+# Everything builds on one Linux machine (no waiting for macOS runners). Mac apps built on Linux aren't
+# code-signed; the in-app updater re-signs them ad hoc on the person's Mac after each update.
 name: Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "New version, e.g. 2.2.0 (must be higher than the last release)"
+        description: "New version, e.g. 2.4.0 (must be higher than the last release)"
         required: true
       notes:
         description: "What changed (shown on the update screen)"
@@ -20,23 +24,19 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
-  build:
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - { os: macos-latest, platform: darwin, arch: arm64, asset: teamdot-mac-arm64.zip }
-          - { os: macos-latest, platform: darwin, arch: x64, asset: teamdot-mac-x64.zip }
-          - { os: windows-latest, platform: win32, arch: x64, asset: teamdot-windows-x64.zip }
-    runs-on: ${{ matrix.os }}
+  release:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22 }
 
       - name: Set version
-        shell: bash
         run: |
           V="${{ github.event.inputs.version }}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#v}"
           echo "VERSION=$V" >> "$GITHUB_ENV"
@@ -45,36 +45,16 @@ jobs:
       - name: Install
         run: cd app && npm ci --no-audit --no-fund
 
-      - name: Build
-        run: node build/pack.js ${{ matrix.platform }} ${{ matrix.arch }}
+      - name: Build Mac (Apple Silicon + Intel) and Windows
+        run: node build/pack.js
 
-      - name: Sign (ad-hoc) and zip — Mac
-        if: matrix.platform == 'darwin'
+      - name: Zip
         run: |
-          APPDIR="dist/teamdot-darwin-${{ matrix.arch }}/teamdot.app"
-          codesign --force --deep -s - "$APPDIR"
-          ditto -c -k --keepParent "$APPDIR" "${{ matrix.asset }}"
+          (cd dist/teamdot-darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/teamdot-mac-arm64.zip" teamdot.app)
+          (cd dist/teamdot-darwin-x64 && zip -qry --symlinks "$GITHUB_WORKSPACE/teamdot-mac-x64.zip" teamdot.app)
+          mv dist/teamdot-win32-x64 dist/teamdot && (cd dist && zip -qr "$GITHUB_WORKSPACE/teamdot-windows-x64.zip" teamdot)
+          ls -la *.zip
 
-      - name: Zip — Windows
-        if: matrix.platform == 'win32'
-        shell: bash
-        run: |
-          mv dist/teamdot-win32-x64 dist/teamdot
-          cd dist && 7z a -tzip "../${{ matrix.asset }}" teamdot > /dev/null
-
-      - uses: actions/upload-artifact@v4
-        with: { name: "${{ matrix.asset }}", path: "${{ matrix.asset }}", if-no-files-found: error }
-
-  release:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@v4
-        with: { path: out, merge-multiple: true }
-      - name: Version
-        run: |
-          V="${{ github.event.inputs.version }}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#v}"
-          echo "VERSION=$V" >> "$GITHUB_ENV"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
@@ -83,7 +63,7 @@ jobs:
           generate_release_notes: ${{ github.event.inputs.notes == '' }}
           target_commitish: ${{ vars.RELEASE_REPO && 'main' || github.sha }}
           make_latest: true
-          files: out/*.zip
+          files: "*.zip"
           # To publish to a separate public repo (if this one stays private), set the RELEASE_REPO variable
           # (e.g. Its-jahan/teamdot-releases) and a RELEASE_TOKEN secret with write access to it.
           repository: ${{ vars.RELEASE_REPO || github.repository }}
