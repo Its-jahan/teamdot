@@ -1,0 +1,20 @@
+// Put the teamdot icon and version info into teamdot.exe (pure JS, no Wine needed).
+const mod = (p) => new URL(`../app/node_modules/${p}`, import.meta.url).href;
+const ResEdit = await import(mod("resedit/dist/index.js"));
+const PELibrary = await import(mod("pe-library/dist/index.js"));
+import fs from "fs";
+const exePath = process.argv[2], icoPath = process.argv[3], version = process.argv[4] || "2.0.0";
+const exe = PELibrary.NtExecutable.from(fs.readFileSync(exePath), { ignoreCert: true });
+const res = PELibrary.NtExecutableResource.from(exe);
+const ico = ResEdit.Data.IconFile.from(fs.readFileSync(icoPath));
+const groups = ResEdit.Resource.IconGroupEntry.fromEntries(res.entries);
+const target = groups.length ? groups[0] : { id: 1, lang: 1033 };
+ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, target.id, target.lang, ico.icons.map((i) => i.data));
+const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
+const [a, b, c] = version.split(".").map(Number);
+vi.setFileVersion(a, b, c, 0, 1033); vi.setProductVersion(a, b, c, 0, 1033);
+vi.setStringValues({ lang: 1033, codepage: 1200 }, { FileDescription: "teamdot", ProductName: "teamdot", CompanyName: "teamdot", OriginalFilename: "teamdot.exe", InternalName: "teamdot", LegalCopyright: "teamdot" });
+vi.outputToResourceEntries(res.entries);
+res.outputResource(exe);
+fs.writeFileSync(exePath, Buffer.from(exe.generate()));
+console.log("icons:", ico.icons.map((i) => `${i.width || 256}x${i.height || 256}`).join(" "), "groups before:", groups.length);

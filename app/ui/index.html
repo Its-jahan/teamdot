@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en" dir="ltr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'">
+<title>teamdot</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="/static/icon.png">
+</head>
+<body>
+<svg class="sprite" width="0" height="0" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4-4"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6m0-6-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 4h4"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 13h4l1.5 3h5L16 13h4M5.5 6h13L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1.5-7Z"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 3c1 3 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-5 1-8.5Z"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="m12 4 8 4-8 4-8-4 8-4Zm-8 8 8 4 8-4M4 16l8 4 8-4"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17m10-10 1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm7 12 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/></symbol>
+</svg>
+
+<!-- sign in with Tempo -->
+<main id="login" class="login" hidden>
+  <div class="login-card glass">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>teamdot</div>
+    <h1>Connect to Tempo</h1>
+    <p class="lead">teamdot shows only your own Telegram chats, Figma comments and Plane tasks that Tempo already reads for you. Sign in with the same Google account you use for Tempo.</p>
+    <button class="btn btn-primary" id="l-start" type="button">Sign in with Tempo</button>
+    <p class="l-wait" id="l-wait" role="status" hidden>Finish signing in in your browser, then come back here. <button type="button" class="link" id="l-reopen">Open the sign-in page again</button></p>
+    <p class="form-error" id="l-error" role="alert" hidden></p>
+    <details class="l-token" id="l-token-box">
+      <summary>Have an access token from Tempo?</summary>
+      <form id="l-token-form" novalidate>
+        <div class="field"><label for="l-token">Access token</label><input class="input" id="l-token" type="password" autocomplete="off" spellcheck="false"><p class="field-hint">Only for testing. It stays encrypted on this computer.</p></div>
+        <button class="btn" id="l-token-go" type="submit">Connect with token</button>
+      </form>
+    </details>
+    <p class="l-foot">Nothing goes through a teamdot server. Your messages are stored only on this computer.</p>
+  </div>
+</main>
+
+<!-- app -->
+<div id="app" class="app" data-view="list" hidden>
+  <nav class="side glass" aria-label="teamdot">
+    <div class="side-brand">
+      <span class="brand-mark" aria-hidden="true"><span></span></span>
+      <div><div class="side-title">Inbox</div><div class="side-sub">from your Tempo</div></div>
+    </div>
+    <div class="side-label" id="lbl-msgs">Messages</div>
+    <div class="tabs" role="group" aria-labelledby="lbl-msgs">
+      <button type="button" class="tab" data-view="open" title="Open" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-inbox"/></svg><span class="tab-label">Open</span><span class="count" data-c="open"></span></button>
+      <button type="button" class="tab urgent" data-view="urgent" title="Urgent" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-flame"/></svg><span class="tab-label">Urgent</span><span class="count" data-c="urgent"></span></button>
+      <button type="button" class="tab" data-view="direct" title="Direct to you" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span class="tab-label">Direct</span><span class="count" data-c="direct"></span></button>
+      <button type="button" class="tab" data-view="done" title="Done" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg><span class="tab-label">Done</span></button>
+      <button type="button" class="tab" data-view="all" title="All messages" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span class="tab-label">All</span></button>
+    </div>
+    <div class="side-label">You</div>
+    <div class="side-group">
+      <button type="button" class="tab" id="rem-side" title="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tab-label">Reminders</span><span class="count" id="rem-side-count"></span></button>
+      <button type="button" class="tab" id="open-accounts" title="Tempo &amp; AI settings"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span class="tab-label">Tempo &amp; AI</span></button>
+    </div>
+  </nav>
+
+  <div class="main">
+    <header class="topbar">
+      <div class="crumb"><span>Inbox</span><span aria-hidden="true">/</span><b id="crumb-view">Open</b></div>
+      <div class="search pill glass" role="search">
+        <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        <label class="sr-only" for="q">Search messages</label>
+        <input id="q" type="search" placeholder="Search messages, people…" autocomplete="off">
+        <kbd title="Press / to search">/</kbd>
+      </div>
+      <button type="button" class="conn pill glass" id="conn" data-state="connecting" aria-live="polite"><span class="conn-text">Connecting…</span></button>
+      <div class="seg pill glass" role="group" aria-label="Theme">
+        <button type="button" class="seg-btn" data-theme-set="light" aria-pressed="false" aria-label="Light theme"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></button>
+        <button type="button" class="seg-btn" data-theme-set="dark" aria-pressed="true" aria-label="Dark theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+      </div>
+      <button class="icon-btn pill glass" id="rem-btn" type="button" aria-haspopup="dialog" aria-label="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="badge" id="rem-count"></span></button>
+      <div class="menu-wrap">
+        <button class="me pill glass" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="me-menu">
+          <span class="avatar" id="me-avatar" aria-hidden="true"></span>
+          <span class="me-text"><span id="me-name"></span><span class="me-sub">Notifications &amp; Tempo</span></span>
+        </button>
+        <div class="menu glass-strong" id="me-menu" hidden>
+          <h3 id="nt-label">Desktop notifications</h3>
+          <div role="radiogroup" aria-labelledby="nt-label">
+            <label class="opt"><input type="radio" name="notify" value="all"> All messages (except low priority)</label>
+            <label class="opt"><input type="radio" name="notify" value="urgent"> Urgent only</label>
+            <label class="opt"><input type="radio" name="notify" value="off"> Off</label>
+          </div>
+          <label class="opt"><input type="checkbox" id="sound"> Sound for urgent messages</label>
+          <label class="opt"><input type="checkbox" id="ring"> Ring for reminders</label>
+          <hr>
+          <button class="menu-item" id="test-notify" type="button">Send a test notification</button>
+          <button class="menu-item" id="menu-settings" type="button">Tempo &amp; AI settings</button>
+          <button class="menu-item" id="logout" type="button">Sign out of Tempo</button>
+        </div>
+      </div>
+    </header>
+    <div class="banner" id="banner" role="status" hidden></div>
+
+    <div class="panes">
+      <section class="list-pane glass" aria-label="Messages">
+        <div class="list-head"><span class="list-title" id="list-title">Open</span><span class="list-sub" id="list-sub"></span></div>
+        <ul class="list" id="list" aria-live="off"></ul>
+      </section>
+
+      <section class="detail-pane glass" aria-label="Message details">
+        <div class="detail-scroll" id="detail-scroll">
+          <div class="detail-inner" id="detail">
+            <div class="empty"><div><strong>No message selected</strong>Pick a message from the list. New messages appear automatically.</div></div>
+          </div>
+        </div>
+        <form class="composer note" id="composer" hidden novalidate>
+          <div class="composer-inner">
+            <label class="c-label" for="c-text">Private note <span class="c-hint">Only on this computer</span></label>
+            <textarea id="c-text" dir="auto" rows="1" placeholder="Add a private note…"></textarea>
+            <p class="c-error" id="c-error" role="alert" hidden></p>
+            <div class="c-bar">
+              <span class="spacer"></span>
+              <span class="c-hint c-kbd" dir="ltr">Ctrl/⌘ + Enter</span>
+              <button type="submit" class="btn btn-primary" id="c-send"><span id="c-send-label">Add note</span></button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+  </div>
+</div>
+<dialog id="accounts" aria-labelledby="acc-title">
+  <form method="dialog" class="dialog-head">
+    <h2 id="acc-title">Tempo &amp; AI</h2>
+    <button class="btn btn-ghost btn-s" value="close" aria-label="Close">✕</button>
+  </form>
+  <p class="dialog-lead">teamdot runs only on this computer. It reads your events from Tempo with your own sign-in and keeps them here.</p>
+  <section class="acc">
+    <h3>Tempo</h3>
+    <p class="acc-desc" id="acc-tempo-who"></p>
+    <dl class="acc-facts">
+      <dt>Status</dt><dd id="acc-tempo-state"></dd>
+      <dt>Last sync</dt><dd id="acc-tempo-sync"></dd>
+      <dt>Server</dt><dd id="acc-tempo-base" dir="ltr"></dd>
+    </dl>
+    <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button></div>
+  </section>
+  <section class="acc">
+    <h3>AI summaries and reminders</h3>
+    <p class="acc-desc">With an API key, teamdot summarises each message, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). DeepSeek costs about $0.0005 a message. Without a key you still get every message and notification.</p>
+    <form id="ai-form" novalidate>
+      <div class="field"><label for="ai-key">DeepSeek API key</label><input class="input" id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><p class="field-hint" id="ai-hint"></p></div>
+      <details class="ai-adv"><summary>Use another provider</summary>
+        <div class="field"><label for="ai-base">API address (OpenAI-compatible)</label><input class="input" id="ai-base" dir="ltr" spellcheck="false"></div>
+        <div class="field"><label for="ai-model">Model</label><input class="input" id="ai-model" dir="ltr" spellcheck="false"></div>
+      </details>
+      <p class="form-error" id="ai-error" role="alert" hidden></p>
+      <div class="acc-row"><button class="btn btn-s btn-primary" type="submit" id="ai-save">Save</button><button class="btn btn-s btn-ghost" type="button" id="ai-remove" hidden>Remove key</button></div>
+    </form>
+  </section>
+</dialog>
+<dialog id="reminders" aria-labelledby="rem-title">
+  <form method="dialog" class="dialog-head">
+    <h2 id="rem-title">Upcoming reminders</h2>
+    <button class="btn btn-ghost btn-s" value="close" aria-label="Close">✕</button>
+  </form>
+  <ul class="rem-list" id="rem-list"></ul>
+</dialog>
+<dialog id="alarm" aria-labelledby="alarm-title" aria-describedby="alarm-body">
+  <p class="alarm-kicker"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span id="alarm-kicker">Reminder</span></p>
+  <h2 id="alarm-title"></h2>
+  <p class="alarm-when" id="alarm-when"></p>
+  <p class="alarm-body" id="alarm-body" dir="auto"></p>
+  <div class="alarm-actions">
+    <button class="btn btn-primary" id="alarm-done" type="button">Dismiss</button>
+    <button class="btn" id="alarm-snooze" type="button">Snooze 10 min</button>
+    <button class="btn btn-ghost" id="alarm-open" type="button">Open message</button>
+  </div>
+</dialog>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
