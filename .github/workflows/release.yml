@@ -5,8 +5,9 @@
 #   or: gh workflow run release.yml -f version=2.4.0 -f notes="What changed"
 #   or push a tag: git tag v2.4.0 && git push origin v2.4.0
 #
-# Everything builds on one Linux machine (no waiting for macOS runners). Mac apps built on Linux aren't
-# code-signed; the in-app updater re-signs them ad hoc on the person's Mac after each update.
+# The Mac apps are built and ad-hoc signed on a macOS machine with Apple's own codesign, so macOS doesn't
+# call them "damaged". On first open, people allow teamdot once in System Settings → Privacy & Security →
+# Open Anyway (no Terminal). Without an Apple Developer ID that one step can't be skipped.
 name: Release
 
 on:
@@ -28,43 +29,67 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  VERSION: ${{ github.event.inputs.version || github.ref_name }}
+
 jobs:
-  release:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - name: Set version
+        run: cd app && npm version "${VERSION#v}" --no-git-tag-version --allow-same-version
+      - name: Install
+        run: cd app && npm ci --no-audit --no-fund
+      - name: Build (Apple Silicon + Intel)
+        run: node build/pack.js darwin
+      - name: Sign ad hoc with Apple's codesign and zip
+        run: |
+          for arch in arm64 x64; do
+            APPDIR="dist/teamdot-darwin-$arch/teamdot.app"
+            codesign --force --deep --sign - "$APPDIR"
+            codesign --verify --deep --strict --verbose=2 "$APPDIR"
+            ditto -c -k --keepParent "$APPDIR" "teamdot-mac-$arch.zip"
+          done
+          ls -la *.zip
+      - uses: actions/upload-artifact@v5
+        with: { name: mac, path: "*.zip", if-no-files-found: error }
+
+  windows:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with: { node-version: 22 }
-
       - name: Set version
-        run: |
-          V="${{ github.event.inputs.version }}"; [ -z "$V" ] && V="${GITHUB_REF_NAME#v}"
-          echo "VERSION=$V" >> "$GITHUB_ENV"
-          cd app && npm version "$V" --no-git-tag-version --allow-same-version
-
+        run: cd app && npm version "${VERSION#v}" --no-git-tag-version --allow-same-version
       - name: Install
         run: cd app && npm ci --no-audit --no-fund
-
-      - name: Build Mac (Apple Silicon + Intel) and Windows
-        run: node build/pack.js
-
+      - name: Build
+        run: node build/pack.js win32
       - name: Zip
-        run: |
-          (cd dist/teamdot-darwin-arm64 && zip -qry --symlinks "$GITHUB_WORKSPACE/teamdot-mac-arm64.zip" teamdot.app)
-          (cd dist/teamdot-darwin-x64 && zip -qry --symlinks "$GITHUB_WORKSPACE/teamdot-mac-x64.zip" teamdot.app)
-          mv dist/teamdot-win32-x64 dist/teamdot && (cd dist && zip -qr "$GITHUB_WORKSPACE/teamdot-windows-x64.zip" teamdot)
-          ls -la *.zip
+        run: mv dist/teamdot-win32-x64 dist/teamdot && (cd dist && zip -qr "$GITHUB_WORKSPACE/teamdot-windows-x64.zip" teamdot)
+      - uses: actions/upload-artifact@v5
+        with: { name: windows, path: "teamdot-windows-x64.zip", if-no-files-found: error }
 
+  release:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with: { path: out, merge-multiple: true }
+      - name: Version
+        run: echo "TAG=v${VERSION#v}" >> "$GITHUB_ENV" && ls -la out
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VERSION }}
-          name: teamdot ${{ env.VERSION }}
+          tag_name: ${{ env.TAG }}
+          name: teamdot ${{ env.TAG }}
           body: ${{ github.event.inputs.notes }}
           generate_release_notes: ${{ github.event.inputs.notes == '' }}
           target_commitish: ${{ vars.RELEASE_REPO && 'main' || github.sha }}
           make_latest: true
-          files: "*.zip"
-          # To publish to a separate public repo (if this one stays private), set the RELEASE_REPO variable
-          # (e.g. Its-jahan/teamdot-releases) and a RELEASE_TOKEN secret with write access to it.
+          files: out/*.zip
           repository: ${{ vars.RELEASE_REPO || github.repository }}
           token: ${{ secrets.RELEASE_TOKEN || github.token }}

@@ -17,7 +17,7 @@ node ../build/pack.js          # build all three; or: node ../build/pack.js darw
 
 1. Push your changes to `main`.
 2. On GitHub: **Actions → Release → Run workflow**. Enter the new version (higher than the last one, e.g. `2.2.0`) and, if you like, a line about what changed.
-3. In about 10 minutes the release is published with `teamdot-mac-arm64.zip`, `teamdot-mac-x64.zip` and `teamdot-windows-x64.zip`.
+3. In about 5–10 minutes the release is published with `teamdot-mac-arm64.zip`, `teamdot-mac-x64.zip` and `teamdot-windows-x64.zip`. The Mac apps are built and ad-hoc signed on a macOS machine with Apple's codesign; first-time Mac installs need one **Open Anyway** in System Settings (see `app/README.md`).
 
 Every running teamdot checks GitHub when it starts, every 3 hours, and after the computer wakes up. When it finds a newer version it shows the **Update to new version** screen, and the app can't be used until the person updates. Updating downloads the new version, replaces the app and restarts it.
 
