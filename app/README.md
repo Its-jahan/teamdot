@@ -11,8 +11,8 @@ teamdot is an always-on desktop inbox for Mac and Windows, connected to Tempo. I
 ## Install
 
 **Mac**
-1. Download `teamdot-mac-arm64.zip` (M1/M2/M3/M4 Macs) or `teamdot-mac-x64.zip` (older Intel Macs) from the latest release: https://github.com/Its-jahan/teamdot/releases/latest
-2. Double-click the zip, then drag `teamdot.app` into **Applications**.
+1. Download `teamdot-mac-arm64.dmg` (M1/M2/M3/M4 Macs) or `teamdot-mac-x64.dmg` (older Intel Macs) from the latest release: https://github.com/Its-jahan/teamdot/releases/latest
+2. Double-click the `.dmg`. A teamdot drive opens: drag **teamdot** onto **Applications**, then eject the drive.
 3. Open teamdot. The first time, macOS says it can't verify the app. Click **Done** (not Move to Trash).
 4. Open **System Settings → Privacy & Security**, scroll down to the message about teamdot and click **Open Anyway**. Enter your Mac password and click **Open**.
 
