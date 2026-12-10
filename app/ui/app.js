@@ -585,6 +585,7 @@
     es.addEventListener("triaged", (e) => { const d = JSON.parse(e.data); onItemEvent(d); if (d.notify) maybeNotify(d); });
     es.addEventListener("escalate", (e) => { const d = JSON.parse(e.data); onItemEvent(d); maybeNotify(d, true); });
     es.addEventListener("people", () => { if (S.view === "people") loadPeople({ quiet: true }); else loadList({ quiet: true }); });
+    es.addEventListener("names", () => { if (dlg.open) renderNames(); });
     es.addEventListener("reminders", () => { loadReminders(); if (S.selected) refreshDetail(); });
     es.addEventListener("reminder", (e) => { const r = JSON.parse(e.data); showAlarm(r); loadReminders(); });
     es.addEventListener("reminder_closed", (e) => { closeAlarm(JSON.parse(e.data).id); loadReminders(); });
@@ -934,7 +935,7 @@
       el("button", { type: "button", class: "btn btn-ghost btn-s", "aria-label": T("Remove note: {t}", { t: n.text }), onclick: async () => { await api(`/api/notes/${n.id}/delete`, { method: "POST" }).catch(() => {}); renderNotes(); } }, "Remove")))
       : [el("li", { class: "notes-empty", text: "No notes yet." })]));
     if (document.activeElement !== $("#quiet-min")) $("#quiet-min").value = S.me?.prefs?.quietMinutes || 5;
-    if (document.activeElement !== $("#names")) $("#names").value = (S.me?.prefs?.names || []).join(", ");
+    renderNames();
   }
   $("#notes-form").addEventListener("submit", async (e) => {
     e.preventDefault(); const t = $("#notes-text").value.trim(); if (!t) return $("#notes-text").focus();
@@ -958,9 +959,22 @@
       toast(T(b.dataset.sumLang === "fa" ? "Summaries are in Persian now. Today’s open chats are summarized again." : "Summaries are in English now. Today’s open chats are summarized again."));
     } catch { toast(T("Couldn’t save. Try again.")); }
   }));
-  $("#names").addEventListener("change", async (e) => {
-    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { names: e.target.value } }); e.target.value = S.me.prefs.names.join(", "); toast("Saved. New group messages with these names reach Open."); }
-    catch { toast("Couldn’t save. Try again."); }
+  // names people call you: filled in by jdot, shown as chips you can remove; you can add more
+  const NAME_SRC = { tempo: "From your Tempo account", claude: "Suggested by Claude from your name", chat: "Seen in your chats", you: "Added by you" };
+  async function renderNames(list) {
+    if (!list) { try { list = (await api("/api/names")).names; } catch { return; } }
+    const ul = $("#name-chips");
+    ul.replaceChildren(...(list.length ? list.map((n) => el("li", { class: "name-chip", title: NAME_SRC[n.source] || "" },
+      el("span", { dir: "auto", text: n.name }),
+      el("button", { type: "button", class: "name-x", "aria-label": T("Remove {t}", { t: n.name }), onclick: async () => {
+        try { renderNames((await api("/api/names", { method: "POST", body: { remove: n.name } })).names); } catch { toast(T("Couldn’t save. Try again.")); } } }, "×")))
+      : [el("li", { class: "name-empty", text: T("Filling in from your Tempo account…") })]));
+  }
+  $("#names-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const v = $("#names").value.trim(); if (!v) return;
+    try { renderNames((await api("/api/names", { method: "POST", body: { add: v } })).names); $("#names").value = ""; }
+    catch { toast(T("Couldn’t save. Try again.")); }
   });
   $("#quiet-min").addEventListener("change", async (e) => {
     try { S.me = await api("/api/settings/prefs", { method: "POST", body: { quietMinutes: Number(e.target.value) } }); toast(T(S.me.prefs.quietMinutes === 1 ? "Group chats are summarised after {n} quiet minute." : "Group chats are summarised after {n} quiet minutes.", { n: S.me.prefs.quietMinutes })); }

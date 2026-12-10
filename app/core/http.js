@@ -32,7 +32,7 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
 
   // ── live stream ──
   const broadcast = (event, data) => { const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`; for (const c of clients) c.write(msg); };
-  for (const ev of ["item", "triaged", "escalate", "reminder", "status", "auth", "reminders"]) engine.on(ev, (d) => broadcast(ev, d));
+  for (const ev of ["item", "triaged", "escalate", "reminder", "status", "auth", "reminders", "names"]) engine.on(ev, (d) => broadcast(ev, d));
   claude?.on("state", (d) => broadcast("claude", d));
   updater?.on("update", (d) => broadcast("update", { ...d, required: updater.required }));
   setInterval(() => { for (const c of clients) c.write(": ping\n\n"); }, 20000).unref();
@@ -190,6 +190,18 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
     if ((r = p.match(/^\/api\/items\/(\d+)\/mute$/)) && m === "POST") {
       if (!store.item(r[1])) return err(res, 404, "not found");
       store.setMuted(r[1], !!(await body(req)).on); return send(res, 200, itemOut(r[1]));
+    }
+    // the names people call this person in group chats (filled in by jdot; the person can remove or add)
+    if (p === "/api/names" && m === "GET") return send(res, 200, { names: engine.names() });
+    if (p === "/api/names" && m === "POST") {
+      const b = await body(req);
+      if (b.add) { for (const n of String(b.add).split(/[,،\n]/)) engine.addName(n, "you"); }
+      if (b.remove) {
+        engine.removeName(b.remove);
+        const left = (settings.get().prefs.names || []).filter((x) => x.replace(/^@/, "").toLowerCase() !== String(b.remove).replace(/^@/, "").toLowerCase());
+        settings.set({ prefs: { names: left } });
+      }
+      return send(res, 200, { names: engine.names() });
     }
     if (p === "/api/settings/prefs" && m === "POST") {
       const b = await body(req);

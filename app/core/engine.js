@@ -42,6 +42,7 @@ class Engine extends EventEmitter {
       const signal = this.wake.signal;
       if (!this.tempo.signedIn) { if (this.state.tempo !== "signed_out") this.setState({ tempo: "signed_out", error: "" }); await sleep(3600e3, signal); continue; }
       const t0 = Date.now();
+      try { this.ensureNames(); } catch {}
       try {
         if (this.state.tempo !== "live") this.setState({ tempo: "connecting" });
         const initial = !this.store.get("cursor") && !this.store.get("synced_once");
@@ -79,13 +80,65 @@ class Engine extends EventEmitter {
 
   // Is a message aimed at this person? Direct chats and Figma comments always are. In a group: a reply to
   // them, an @mention, or their name (or a name they told jdot they go by) in the text.
+  // ── the names people use for this person in group chats, filled in by jdot itself ──
+  // From the Tempo account (name, email, Telegram handle), one question to the person's own Claude about other
+  // spellings (e.g. Persian script), and the names Claude sees others use for them in chats. The person can remove
+  // any of them (a removed name never comes back) or add their own.
+  names() { return this.store.get("my_names", []); }
+  addName(n, source) {
+    n = String(n || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    const k = n.replace(/^@/, "").toLowerCase();
+    if (k.length < 3 || k === "you" || /^\d+$/.test(k)) return false;
+    if (this.store.get("names_blocked", []).includes(k)) return false;
+    const list = this.names();
+    if (list.some((x) => x.name.replace(/^@/, "").toLowerCase() === k)) return false;
+    this.store.set("my_names", [...list, { name: n, source, at: this.now() }].slice(-30));
+    this.emit("names", {});
+    return true;
+  }
+  removeName(n) {
+    const k = String(n || "").replace(/^@/, "").trim().toLowerCase();
+    this.store.set("my_names", this.names().filter((x) => x.name.replace(/^@/, "").toLowerCase() !== k));
+    this.store.set("names_blocked", [...new Set([...this.store.get("names_blocked", []), k])].slice(-100));
+    this.emit("names", {});
+  }
+  // runs every sync round; each part only does something once per account
+  ensureNames() {
+    const u = this.tempo.secrets.get()?.user;
+    if (!u) return;
+    const who = u.email || u.name || "";
+    if (this.store.get("names_seeded") !== who) {
+      this.store.set("names_seeded", who);
+      const name = String(u.name || "").trim();
+      if (name && name !== "You") { this.addName(name, "tempo"); const first = name.split(/\s+/)[0]; if (first !== name) this.addName(first, "tempo"); }
+      const local = String(u.email || "").split("@")[0];
+      if (local) for (const part of local.split(/[._-]+/)) if (/^[a-z]{3,}$/i.test(part)) this.addName(part.charAt(0).toUpperCase() + part.slice(1), "tempo");
+      if (u.telegram) this.addName("@" + String(u.telegram).replace(/^@/, ""), "tempo");
+    }
+    for (const x of this.settings.get().prefs?.names || []) this.addName(x, "you"); // names typed in older versions
+    if (this.provider() === "claude" && this.store.get("names_guessed") !== who && !this._guessing) this.guessNames(u, who);
+  }
+  // one small question to the person's own Claude: only their own name and email go in, nobody else's messages
+  async guessNames(u, who) {
+    this._guessing = true;
+    try {
+      const r = await this.claude.ask(ai.NAMES_PROMPT, `Name: ${u.name || ""}\nEmail: ${u.email || ""}`, { model: "haiku" });
+      if (r.error) return;
+      this.store.set("names_guessed", who);
+      const m = String(r.text || "").match(/\{[\s\S]*\}/);
+      let d = null; try { d = m && JSON.parse(m[0]); } catch {}
+      for (const n of (Array.isArray(d?.names) ? d.names : []).slice(0, 6)) this.addName(n, "claude");
+    } finally { this._guessing = false; }
+  }
   myNames() {
-    const u = this.tempo.secrets.get()?.user || {};
     const out = new Set();
-    const add = (s) => { s = String(s || "").trim().replace(/^@/, "").toLowerCase(); if (s.length >= 3 && s !== "you") out.add(s); };
-    add(u.name); add(String(u.name || "").split(/\s+/)[0]); add(u.telegram);
-    for (const n of this.settings.get().prefs?.names || []) add(n);
-    return [...out];
+    for (const x of this.names()) out.add(x.name.replace(/^@/, "").toLowerCase());
+    for (const n of this.settings.get().prefs?.names || []) { const k = String(n).replace(/^@/, "").trim().toLowerCase(); if (k.length >= 3) out.add(k); }
+    const blocked = this.store.get("names_blocked", []);
+    // before the list is filled in, the Tempo name still counts
+    const u = this.tempo.secrets.get()?.user || {};
+    for (const n of [u.name, String(u.name || "").split(/\s+/)[0], u.telegram]) { const k = String(n || "").replace(/^@/, "").trim().toLowerCase(); if (k.length >= 3 && k !== "you" && !blocked.includes(k)) out.add(k); }
+    return [...out].filter((k) => !blocked.includes(k));
   }
   addressed(ev) {
     if (!ev.is_group || ev.source === "figma") return "direct";
@@ -249,6 +302,9 @@ class Engine extends EventEmitter {
       for (const it of items) this.store.update(it.id, it === last ? { ...sum, priority: t.priority, category: t.category } : { priority: t.priority, category: t.category });
       this.store.set(`conv:${key}`, { headline: t.headline, summary: t.summary.slice(0, 400), points: t.points });
       if (redo) { t.reminders = []; t.requests = []; t.done = []; }
+      // names the messages used for this person (only if really written in them, and not someone in the chat)
+      const text = items.map((i) => `${i.subject} ${i.body}`).join(" ").toLowerCase(), senders = new Set(items.map((i) => i.sender.toLowerCase()));
+      for (const n of t.called) if (text.includes(n.toLowerCase()) && !senders.has(n.toLowerCase()) && ![...senders].some((x) => x.split(/\s+/)[0] === n.toLowerCase())) this.addName(n, "chat");
       for (const r of t.reminders) this.store.addReminder({ item_id: last.id, ...r });
       // what people asked for → the People page; and asks the new messages show are finished
       for (const q0 of t.requests) {
@@ -286,7 +342,7 @@ class Engine extends EventEmitter {
   }
   firedReminders() { return this.store.upcoming().filter((r) => r.status === "fired").map((r) => this.reminderEvent(r.id)); }
 
-  settingsChanged() { this._aiState(); this.emit("status", { ...this.state }); this.retryUnsummarized(); }
+  settingsChanged() { this._aiState(); this.emit("status", { ...this.state }); this.retryUnsummarized(); try { this.ensureNames(); } catch {} }
 }
 
 module.exports = { Engine };

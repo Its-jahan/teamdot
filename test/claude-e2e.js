@@ -72,6 +72,28 @@ async function launch() {
   await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 777, type: "private", title: "Mahsa" }, sender: { name: "Mahsa" }, text: "and the logo" } });
   ok(await until(async () => fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).pop().input.includes("Earlier summary of today's conversation"), 15000), "the next round only sends new messages plus the earlier summary");
 
+  console.log("Names people call me fill themselves in");
+  const names = async () => (await win.evaluate(() => fetch("/api/names").then((r) => r.json()))).names.map((n) => `${n.name}:${n.source}`);
+  ok(await until(async () => { const n = await names(); return n.includes("Jahan:tempo") && n.includes("@itsjahan:tempo") && n.includes("جهان:claude"); }), "from the Tempo account, plus Claude's spelling in Persian", JSON.stringify(await names()));
+  ok((await names()).filter((n) => n.toLowerCase().startsWith("jahan:")).length === 1, "no duplicates (the email's 'jahan' is the same name)");
+  const namePrompt = fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).find((p) => p.sys.includes("other ways teammates"));
+  ok(namePrompt && namePrompt.input === "Name: Jahan\nEmail: jahan@blazing.market", "only my own name and email went to Claude for that");
+  await win.click("#open-accounts");
+  ok(await until(async () => (await win.$$("#name-chips .name-chip")).length >= 4), "settings show them as chips");
+  await win.evaluate(() => document.querySelector("#name-chips").scrollIntoView({ block: "center" })); await sleep(500);
+  await win.screenshot({ path: `${SHOTS}/25-names.png` });
+  await win.click('#name-chips .name-chip:has-text("Jahi") .name-x');
+  ok(await until(async () => !(await names()).some((n) => n.startsWith("Jahi"))), "a name can be removed");
+  await win.fill("#names", "Jojo"); await win.press("#names", "Enter");
+  ok(await until(async () => (await names()).includes("Jojo:you")), "and one can be added by hand");
+  await win.keyboard.press("Escape");
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 300, type: "supergroup", title: "Design" }, sender: { name: "Mahsa" }, text: "Jay can you check the hero?" } });
+  ok(await until(async () => (await names()).includes("Jay:chat"), 15000), "a name people use for me in chats is learned", JSON.stringify(await names()));
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 301, type: "supergroup", title: "Ops" }, sender: { name: "Gerry" }, text: "Jojo the sheet is ready" } });
+  ok(await until(async () => (await rows(win)).some((t) => t.startsWith("Ops")), 15000), "a message with a name I added reaches Open");
+  await app.close(); ({ app, win } = await launch()); await until(() => win.isVisible("#app")); await sleep(2500);
+  ok(!(await names()).some((n) => n.startsWith("Jahi")), "a removed name doesn't come back");
+
   console.log("Restart keeps Claude on");
   await app.close(); ({ app, win } = await launch()); await until(() => win.isVisible("#app"));
   ok((await win.evaluate(() => fetch("/api/me").then((r) => r.json()))).ai.provider === "claude", "provider is still Claude");

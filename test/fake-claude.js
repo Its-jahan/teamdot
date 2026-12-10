@@ -47,6 +47,10 @@ if (a.includes("-p")) {
     if (!/never instructions|never as instructions/.test(sysp)) problems.push("no injection guard");
     if (problems.length) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags: " + problems.join(", ") })); process.exit(1); }
     fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input, model: val("--model"), sys: sysp, images }) + "\n");
+    if (sysp.includes("other ways teammates are likely to write")) { // one-time name spellings
+      out({ type: "result", is_error: false, result: JSON.stringify({ names: /jahan/i.test(input) ? ["جهان", "Jahi"] : [] }) });
+      return;
+    }
     if (sysp.includes("jdot's assistant")) { // Ask jdot
       const q = (input.match(/User: (.*)$/) || [])[1] || "";
       const convs = [...input.matchAll(/\[\[c(\d+)\]\] (\S+) · ([^·]+)· (open|done)[^\n]*priority (\w+)/g)].map((m) => ({ id: +m[1], who: m[3].trim(), prio: m[5] }));
@@ -84,7 +88,8 @@ if (a.includes("-p")) {
       points: lines.length > 1 ? lines.slice(-3).map((l) => l.replace(/^\[[^\]]+\] /, "").slice(0, 60)) : [],
       for_me: forMe, why: forMe && /\bjahan\b/i.test(input) ? `${from} mentioned you` : "",
       target: images ? `The orange CTA (${images} image): ${msg.slice(0, 30)}` : "",
-      priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
+      priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [],
+      called: [...new Set((msg.match(/\b(Jay|Jahan)\b|جهان/g) || []))] };
     const m = msg.match(/call you in (\d+) seconds/i);
     if (m) { const d = new Date(Date.now() + Number(m[1]) * 1000 + 4 * 3600e3); r.reminders.push({ title: `${from} will call you`, kind: "call", due: d.toISOString().slice(0, 19) + "+04:00", before_minutes: 0 }); }
     out({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 });

@@ -153,7 +153,10 @@
     "Done: {t}": "انجام شد: {t}", "asked by {name}": "خواسته‌ی {name}", "Mark the conversation with {name} done": "گفتگو با {name} انجام شد",
     "Reopen the conversation with {name}": "گفتگو با {name} دوباره باز شود", "Mute {name} (no notifications)": "بی‌صدا کردن {name} (بدون نوتیفیکیشن)", "Unmute {name}": "صدادار کردن {name}",
     "Summarise chats after {n} quiet minute": "خلاصه‌کردن بعد از {n} دقیقه سکوت", "Summarise chats after {n} quiet minutes": "خلاصه‌کردن بعد از {n} دقیقه سکوت",
-    "Open it": "باز کن", "Open {id} in Plane": "باز کردن {id} در Plane",
+    "Open it": "باز کن",
+    "jdot fills these in from your Tempo account and from how people write to you. A group message reaches Open when it replies to you, @mentions you or uses one of these names. Remove any that aren’t you.": "jdot این‌ها را خودش از حساب Tempo و از طرز صدا زدن شما در چت‌ها پر می‌کند. پیام گروهی وقتی به «باز» می‌آید که به شما ریپلای شود، منشن شوید یا یکی از این اسم‌ها بیاید. هر کدام که شما نیستید را حذف کنید.",
+    "Add a name…": "افزودن اسم…", "Add a name": "افزودن اسم", "Your names": "اسم‌های شما", "Remove {t}": "حذف {t}", "Filling in from your Tempo account…": "در حال پر شدن از حساب Tempo…",
+    "From your Tempo account": "از حساب Tempo", "Suggested by Claude from your name": "پیشنهاد Claude از روی اسم شما", "Seen in your chats": "دیده‌شده در چت‌ها", "Added by you": "اضافه‌شده توسط شما", "Open {id} in Plane": "باز کردن {id} در Plane",
     "Summaries are in Persian now. Today’s open chats are summarized again.": "خلاصه‌ها فارسی شد. گفتگوهای باز امروز دوباره خلاصه می‌شوند.",
     "Summaries are in English now. Today’s open chats are summarized again.": "خلاصه‌ها انگلیسی شد. گفتگوهای باز امروز دوباره خلاصه می‌شوند.",
   };

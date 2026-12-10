@@ -579,3 +579,12 @@ a.task-chip:hover { box-shadow: inset 0 0 0 1px var(--good); }
 .chip.task-chip { height: auto; line-height: 20px; padding: 0 10px; font-size: 11.5px; }
 :root[dir="rtl"] [dir="auto"] { direction: rtl; unicode-bidi: plaintext; }
 :root[dir="rtl"] .row.unread .row-sender::before { margin-inline: 6px; }
+
+/* names people call you */
+.name-chips { list-style: none; margin: var(--space-4) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-6); }
+.name-chip { display: inline-flex; align-items: center; gap: 2px; height: 30px; padding-inline: 12px 4px; border-radius: var(--radius-pill);
+  background: var(--accent-bg); color: var(--accent-text); font-size: var(--fs-13); font-weight: 500; }
+.name-x { width: 24px; height: 24px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; font-size: 16px; line-height: 1; opacity: .7; }
+.name-x:hover { opacity: 1; background: var(--surface-hover); }
+.name-empty { color: var(--muted); font-size: var(--fs-13); }
+.names-add { display: flex; gap: var(--space-8); margin-top: var(--space-4); }

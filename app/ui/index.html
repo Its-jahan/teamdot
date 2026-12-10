@@ -195,8 +195,12 @@
       <label class="quiet-row" for="quiet-min">Summarise a group chat once it’s quiet for <input class="input" id="quiet-min" type="number" min="1" max="30" step="1"> minutes</label>
       <div class="names-row">
         <label for="names">Names people call you in group chats</label>
-        <p class="acc-desc">Group messages reach Open when they reply to you, @mention you or use one of these names. Your Tempo name is always included.</p>
-        <input class="input" id="names" dir="auto" maxlength="300" placeholder="e.g. Jahan, جهان, @itsjahan">
+        <p class="acc-desc">jdot fills these in from your Tempo account and from how people write to you. A group message reaches Open when it replies to you, @mentions you or uses one of these names. Remove any that aren’t you.</p>
+        <ul class="name-chips" id="name-chips" aria-label="Your names"></ul>
+        <form class="names-add" id="names-form" novalidate>
+          <input class="input" id="names" dir="auto" maxlength="40" placeholder="Add a name…" aria-label="Add a name">
+          <button class="btn btn-s" type="submit">Add</button>
+        </form>
       </div>
     </div>
   </section>
