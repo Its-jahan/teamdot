@@ -44,6 +44,28 @@ function aiReply(text) {
   return r;
 }
 
+// a fake Figma frame render (1600×1000): light page, an orange button around (1100, 640) where the test pins its comment
+function framePng() {
+  const W = 1600, H = 1000, zlib = require("zlib");
+  const raw = Buffer.alloc((W * 3 + 1) * H);
+  for (let y = 0; y < H; y++) {
+    raw[y * (W * 3 + 1)] = 0;
+    for (let x = 0; x < W; x++) {
+      let c = [246, 243, 236];
+      if (y < 80) c = [30, 28, 26];
+      else if (x > 980 && x < 1220 && y > 610 && y < 670) c = [240, 120, 40];
+      else if (x > 120 && x < 860 && y > 160 && y < 700) c = [210, 220, 228];
+      const i = y * (W * 3 + 1) + 1 + x * 3; raw[i] = c[0]; raw[i + 1] = c[1]; raw[i + 2] = c[2];
+    }
+  }
+  const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = 8; ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
+}
+let FRAME = null;
+
 http.createServer(async (req, res) => {
   const u = new URL(req.url, `http://127.0.0.1:${PORT}`);
   log.push(`${req.method} ${u.pathname}`);
@@ -54,6 +76,11 @@ http.createServer(async (req, res) => {
   if (u.pathname === "/mock/log") return json(res, 200, log.splice(0));
   if (u.pathname === "/mock/token-for") { const t = "tok_" + crypto.randomBytes(8).toString("hex"); tokens.set(t, { user: u.searchParams.get("u") }); return json(res, 200, { token: t }); }
 
+  // Figma frame render, behind the person's Tempo sign-in like any Tempo URL
+  if (u.pathname === "/files/frame.png") {
+    if (!who(req)) return json(res, 401, { error: "unauthorized" });
+    FRAME = FRAME || framePng(); res.writeHead(200, { "Content-Type": "image/png", "Content-Length": FRAME.length }); return res.end(FRAME);
+  }
   // ── Tempo local-app contract ──
   if (u.pathname === "/api/local/authorize") {
     const q = Object.fromEntries(u.searchParams);

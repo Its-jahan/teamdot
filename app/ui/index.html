@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'">
 <title>jdot</title>
+<script src="/static/i18n.js"></script>
 <link rel="stylesheet" href="/static/app.css">
 <link rel="stylesheet" href="/static/motion.css">
 <link rel="icon" href="/static/icon.png">
@@ -14,6 +15,8 @@
   <symbol id="i-search" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14Zm9 16-4-4"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m15 6-6 6 6 6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m5 12 5 5 9-10"/></symbol>
+  <symbol id="i-at" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm0 0v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 21s-6-5.4-6-11a6 6 0 1 1 12 0c0 5.6-6 11-6 11Zm0-9a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"/></symbol>
   <symbol id="i-ext" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6m0-6-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4l2-2Zm4 4h4"/></symbol>
   <symbol id="i-inbox" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M4 13h4l1.5 3h5L16 13h4M5.5 6h13L20 13v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5l1.5-7Z"/></symbol>
@@ -70,7 +73,6 @@
     <div class="side-label">You</div>
     <div class="side-group">
       <button type="button" class="tab" id="ask-side" title="Ask jdot (Ctrl/⌘ + J)" aria-controls="ask" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span class="tab-label">Ask jdot</span></button>
-      <button type="button" class="tab" id="rem-side" title="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tab-label">Reminders</span><span class="count" id="rem-side-count"></span></button>
       <button type="button" class="tab" id="open-accounts" title="Tempo &amp; AI settings"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span class="tab-label">Tempo &amp; AI</span></button>
     </div>
   </nav>
@@ -89,7 +91,13 @@
         <button type="button" class="seg-btn" data-theme-set="light" aria-pressed="false" aria-label="Light theme"><svg class="icon" aria-hidden="true"><use href="#i-sun"/></svg></button>
         <button type="button" class="seg-btn" data-theme-set="dark" aria-pressed="true" aria-label="Dark theme"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
       </div>
-      <button class="icon-btn pill glass" id="rem-btn" type="button" aria-haspopup="dialog" aria-label="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="badge" id="rem-count"></span></button>
+      <div class="menu-wrap rem-wrap">
+        <button class="icon-btn pill glass" id="rem-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="rem-tray" aria-label="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="badge" id="rem-count"></span></button>
+        <div class="menu glass-strong rem-tray" id="rem-tray" role="region" aria-labelledby="rem-title" hidden>
+          <h3 id="rem-title">Upcoming reminders</h3>
+          <ul class="rem-list" id="rem-list"></ul>
+        </div>
+      </div>
       <div class="menu-wrap">
         <button class="me pill glass" id="me-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="me-menu">
           <span class="avatar" id="me-avatar" aria-hidden="true"></span>
@@ -115,7 +123,7 @@
 
     <div class="panes">
       <section class="list-pane glass" aria-label="Messages">
-        <div class="list-head"><span class="list-title" id="list-title">Open</span><span class="list-sub" id="list-sub"></span></div>
+        <div class="list-head"><span class="list-title" id="list-title">Open</span><span class="list-sub" id="list-sub"></span><span class="summarizing" id="summarizing" role="status" aria-live="polite" hidden><span class="sum-dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="summarizing-text"></span></span></div>
         <ul class="list" id="list" aria-live="off"></ul>
       </section>
 
@@ -159,6 +167,15 @@
     <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button></div>
   </section>
   <section class="acc">
+    <h3>Language</h3>
+    <div class="lang-grid">
+      <div class="lang-row"><div><strong>App language</strong><p class="acc-desc">Menus and buttons.</p></div>
+        <div class="seg" role="group" aria-label="App language"><button type="button" class="seg-btn wide" data-app-lang="en">English</button><button type="button" class="seg-btn wide" data-app-lang="fa">فارسی</button></div></div>
+      <div class="lang-row"><div><strong>Summary language</strong><p class="acc-desc">Summaries are written in this language from now on. The app’s own language is separate.</p></div>
+        <div class="seg" role="group" aria-label="Summary language"><button type="button" class="seg-btn wide" data-sum-lang="en">English</button><button type="button" class="seg-btn wide" data-sum-lang="fa">فارسی</button></div></div>
+    </div>
+  </section>
+  <section class="acc">
     <h3>AI summaries and reminders</h3>
     <p class="acc-desc">jdot summarises each conversation, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). It uses only your own Claude, so team chats never go to another AI service. Without it you still get every message and notification.</p>
     <div class="ai-opt" id="ai-claude">
@@ -175,7 +192,12 @@
         <input class="input" id="notes-text" dir="auto" maxlength="300" placeholder="Add a note…" aria-label="New note">
         <button class="btn btn-s" type="submit">Add</button>
       </form>
-      <label class="quiet-row" for="quiet-min">Summarise a chat after it’s quiet for <input class="input" id="quiet-min" type="number" min="1" max="30" step="1"> minutes</label>
+      <label class="quiet-row" for="quiet-min">Summarise a group chat once it’s quiet for <input class="input" id="quiet-min" type="number" min="1" max="30" step="1"> minutes</label>
+      <div class="names-row">
+        <label for="names">Names people call you in group chats</label>
+        <p class="acc-desc">Group messages reach Open when they reply to you, @mention you or use one of these names. Your Tempo name is always included.</p>
+        <input class="input" id="names" dir="auto" maxlength="300" placeholder="e.g. Jahan, جهان, @itsjahan">
+      </div>
     </div>
   </section>
 </dialog>
@@ -196,13 +218,6 @@
   </form>
 </aside>
 
-<dialog id="reminders" aria-labelledby="rem-title">
-  <form method="dialog" class="dialog-head">
-    <h2 id="rem-title">Upcoming reminders</h2>
-    <button class="btn btn-ghost btn-s" value="close" aria-label="Close">✕</button>
-  </form>
-  <ul class="rem-list" id="rem-list"></ul>
-</dialog>
 <dialog id="alarm" aria-labelledby="alarm-title" aria-describedby="alarm-body">
   <p class="alarm-kicker"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span id="alarm-kicker">Reminder</span></p>
   <h2 id="alarm-title"></h2>

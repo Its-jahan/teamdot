@@ -15,7 +15,7 @@ function page(title, text, ok) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><title>jdot</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#151413;color:#f3efe8;font:15px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif}main{max-width:420px;padding:32px;border:1px solid #ffffff17;border-radius:24px;background:#ffffff0a}h1{font-weight:400;font-size:24px;margin:0 0 8px;color:${c}}p{margin:0;color:#dad5cc}</style><main><h1>${title}</h1><p>${text}</p></main>`;
 }
 
-function createServer({ uiDir, store, tempo, engine, settings, version, openExternal, onAuth, updater, claude }) {
+function createServer({ uiDir, store, tempo, engine, settings, shots, version, openExternal, onAuth, updater, claude }) {
   const key = crypto.randomBytes(24).toString("hex");
   const clients = new Set();
   let port = 0, asking = false;
@@ -42,7 +42,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
   const meOut = () => {
     const s = tempo.secrets.get();
     return { signedIn: tempo.signedIn, user: s?.user || null, version, status: { ...engine.state },
-      ai: { provider: engine.provider() }, prefs: settings.get().prefs,
+      ai: { provider: engine.provider() }, prefs: settings.get().prefs, plane: settings.get().plane,
       claude: claude ? { ...claude.state } : null,
       tempo: { base: tempo.c.base }, update: updater ? { ...updater.state, required: updater.required } : null };
   };
@@ -100,6 +100,12 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       store.setConv(it.id, { read: 1 }); // opening a conversation reads all of it
       return send(res, 200, itemOut(it.id));
     }
+    // the crop of the design a Figma comment points at (kept on this computer)
+    if ((r = p.match(/^\/api\/items\/(\d+)\/shot$/)) && m === "GET") {
+      const png = shots && store.item(r[1])?.shot ? shots.read(r[1]) : null;
+      if (!png) return err(res, 404, "not found");
+      res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "private, max-age=3600", "Content-Length": png.length }); return res.end(png);
+    }
     if ((r = p.match(/^\/api\/items\/(\d+)\/status$/)) && m === "POST") {
       const { status } = await body(req);
       if (!["open", "done"].includes(status) || !store.item(r[1])) return err(res, 400, "bad request");
@@ -123,7 +129,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       if (!question) return err(res, 400, "Type a question first.");
       const p0 = b.prefs || {};
       const prefs = { notify: assistant.PREFS.notify.includes(p0.notify) ? p0.notify : "all", sound: !!p0.sound, ring: p0.ring !== false,
-        theme: p0.theme === "light" ? "light" : "dark", quiet_minutes: settings.get().prefs?.quietMinutes || 2 };
+        theme: p0.theme === "light" ? "light" : "dark", quiet_minutes: settings.get().prefs?.quietMinutes || 5 };
       const history = store.chat().filter((c) => c.role === "user" || c.role === "assistant");
       store.pushChat({ role: "user", text: question });
       asking = true; broadcast("ask", { busy: true });
@@ -186,9 +192,22 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       store.setMuted(r[1], !!(await body(req)).on); return send(res, 200, itemOut(r[1]));
     }
     if (p === "/api/settings/prefs" && m === "POST") {
-      const v = Math.round(Number((await body(req)).quietMinutes));
-      if (!(v >= 1 && v <= 30)) return err(res, 400, "1–30 minutes");
-      settings.set({ prefs: { quietMinutes: v } }); return send(res, 200, meOut());
+      const b = await body(req);
+      if (b.quietMinutes != null) {
+        const v = Math.round(Number(b.quietMinutes));
+        if (!(v >= 1 && v <= 30)) return err(res, 400, "1–30 minutes");
+        settings.set({ prefs: { quietMinutes: v } });
+      }
+      if (b.names != null) {
+        const names = (Array.isArray(b.names) ? b.names : String(b.names).split(/[,،\n]/)).map((n) => String(n).trim().slice(0, 40)).filter(Boolean).slice(0, 10);
+        settings.set({ prefs: { names } });
+      }
+      if (b.appLang === "en" || b.appLang === "fa") settings.set({ prefs: { appLang: b.appLang } });
+      if ((b.summaryLang === "en" || b.summaryLang === "fa") && b.summaryLang !== settings.get().prefs.summaryLang) {
+        settings.set({ prefs: { summaryLang: b.summaryLang } });
+        engine.resummarizeToday(); // today's open chats are summarised again, in the new language
+      }
+      return send(res, 200, meOut());
     }
     if (p === "/api/reminders" && m === "GET") return send(res, 200, { reminders: store.upcoming() });
     if ((r = p.match(/^\/api\/items\/(\d+)\/reminders$/)) && m === "POST") {

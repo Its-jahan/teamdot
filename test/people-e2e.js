@@ -37,7 +37,7 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   console.log("Open comments");
   await win.click('.tab[data-view="comments"]');
   ok(await until(async () => (await rows(win)).length === 2), "two comment threads, one card each", JSON.stringify(await rows(win)));
-  ok((await rows(win)).some((t) => t.includes("2 messages")), "a reply stays in its thread");
+  ok((await win.evaluate(() => fetch("/api/items?view=comments").then((r) => r.json()))).items.some((i) => i.total === 2), "a reply stays in its thread");
   ok((await win.textContent('.count[data-c="comments"]')) === "2", "sidebar count shows 2 open comments");
   await push({ source: "figma", file: { key: "jbw", name: "Jahan's Blazing Work" }, comment_id: "c2", sender: "Mahsa", text: "please check the logo colour", resolved: true, id: "figma:c2-resolved" });
   ok(await until(async () => (await rows(win)).length === 1), "resolving a comment in Figma removes it from Open comments");

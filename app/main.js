@@ -5,6 +5,7 @@ const path = require("path");
 const fs = require("fs");
 const { Store } = require("./core/store");
 const { Tempo } = require("./core/tempo");
+const { Shots, electronCrop } = require("./core/shots");
 const { Engine } = require("./core/engine");
 const { createServer } = require("./core/http");
 const { Updater } = require("./core/updater");
@@ -79,7 +80,20 @@ function secretFile(name) {
 
 // AI is Claude only (each person's own subscription via Claude Code). Older versions could store an API key: remove it.
 const settings = {
-  get() { const c = readConfig(); return { ai: { provider: c.ai?.provider === "claude" ? "claude" : "off" }, prefs: { quietMinutes: Math.min(30, Math.max(1, Number(c.prefs?.quietMinutes) || 2)) } }; },
+  get() {
+    const c = readConfig();
+    return { ai: { provider: c.ai?.provider === "claude" ? "claude" : "off" }, prefs: {
+      quietMinutes: Math.min(30, Math.max(1, Number(c.prefs?.quietMinutes) || 5)),
+      // other names people use for you in group chats (nickname, Persian spelling, @handle)
+      names: (Array.isArray(c.prefs?.names) ? c.prefs.names : []).map((n) => String(n).trim()).filter(Boolean).slice(0, 10),
+      summaryLang: c.prefs?.summaryLang === "fa" ? "fa" : "en",
+      appLang: c.prefs?.appLang === "fa" ? "fa" : c.prefs?.appLang === "en" ? "en" : "",
+    }, plane: {
+      // Plane task ids in chats link to the task (config.json "plane" can change these)
+      base: String(c.plane?.base || "https://plane.blazingbros.io").replace(/\/+$/, ""), workspace: String(c.plane?.workspace || "blazing"),
+      projects: Array.isArray(c.plane?.projects) ? c.plane.projects.map(String) : ["DSG", "DES", "IRANVIDEOS"],
+    } };
+  },
   set({ ai, prefs }) {
     if (ai) writeConfig({ ai: { provider: ai.provider === "claude" ? "claude" : "off" } });
     if (prefs) writeConfig({ prefs: { ...(readConfig().prefs || {}), ...prefs } });
@@ -233,7 +247,9 @@ app.whenReady().then(async () => {
     openTerminal: process.env.TEAMDOT_TEST_TERMINAL ? (bin, args) => { require("child_process").spawn(bin, args, { detached: true, stdio: "ignore" }).unref(); return Promise.resolve(); } : undefined,
   });
   claude.status().catch(() => {});
-  engine = new Engine({ store, tempo, settings, claude });
+  const shots = new Shots({ dir: path.join(DATA(), "shots"), tempo, crop: electronCrop(nativeImage) });
+  store.onWipe = () => shots.clear();
+  engine = new Engine({ store, tempo, settings, claude, shots });
   if (process.env.TEAMDOT_QUIET_SECONDS) engine.quietSeconds = Number(process.env.TEAMDOT_QUIET_SECONDS);
   const pkg = require("./package.json");
   updater = new Updater({
@@ -247,7 +263,7 @@ app.whenReady().then(async () => {
     if (st.status === "available" && announced !== st.latest) { announced = st.latest; showWindow(); notify({ title: "jdot update required", body: `Version ${st.latest} is ready. Open jdot and click “Update to new version”.`, urgent: true }); }
   });
   local = createServer({
-    uiDir: path.join(__dirname, "ui"), store, tempo, engine, settings, version: VERSION,
+    uiDir: path.join(__dirname, "ui"), store, tempo, engine, settings, shots, version: VERSION,
     // tests: a headless "browser" that just follows Tempo's redirect back to us
     openExternal: (u) => (process.env.TEAMDOT_TEST_BROWSER ? fetch(u).then(() => {}) : shell.openExternal(u)),
     onAuth: () => showWindow(), updater, claude,

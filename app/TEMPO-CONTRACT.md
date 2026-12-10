@@ -87,4 +87,12 @@ One event (only `id` is strictly required; everything else is shown if present):
 - If Tempo already has a `summary` and `priority` (`high` | `normal` | `low`), jdot uses them instead of its own AI.
 - **Figma comment threads:** send `comment_id` and, for replies, `parent_id` (the thread's first comment). jdot shows one card per thread in **Open comments**.
 - **Resolved comments:** when a comment is resolved in Figma, send an event with the same `comment_id` and `resolved: true` (or `resolved_at`). jdot then closes that thread.
+- **Mentions and replies in groups (jdot 2.8):** a group message only reaches the person's Open list when it is aimed at them. jdot checks the person's name in the text itself, but it needs Tempo for the rest:
+  - `reply_to: { "sender": "Amir", "outgoing": true }` when the message replies to one of the person's own messages (`reply_to_me: true` also works),
+  - `mentions_me: true` when the message @mentions the person (or `mentions: ["itsjahan", ...]` with the usernames).
+- **Figma comment pictures (jdot 2.8):** for a comment pinned on a frame, send the frame's render and where the pin sits:
+  - `image_url`: a PNG of the node the comment is on (Figma `GET /v1/images/{file_key}?ids={node_id}&format=png&scale=1`; the returned figma image link is fine, or a Tempo URL that needs the same bearer token),
+  - `client_meta: { "node_id": "...", "node_offset": { "x": 412, "y": 230 } }` straight from the Figma comment (pixels from the node's top left),
+  - `image_scale` if the render isn't at scale 1.
+  jdot downloads it once, crops the area around the pin, keeps the crop on the computer and gives it to the person's own Claude with the comment.
 - A 401 response tells jdot the sign-in expired. jdot tries the refresh token first, then asks the person to sign in again.

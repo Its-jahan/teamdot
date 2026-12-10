@@ -85,7 +85,7 @@ const prompts = () => fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide());
   await app.evaluate(() => global.__notes.splice(0));
   const mutedConv = (await win.evaluate(() => fetch("/api/items?view=all").then((r) => r.json()))).items.find((i) => i.muted);
-  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: mutedConv.conv.split(":")[1], type: "private", title: mutedConv.place }, sender: { name: mutedConv.sender }, text: "urgent: one more thing" } });
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: mutedConv.conv.split(":")[1].split("@")[0], type: "private", title: mutedConv.place }, sender: { name: mutedConv.sender }, text: "urgent: one more thing" } });
   await sleep(6000);
   ok((await app.evaluate(() => global.__notes.splice(0))).length === 0, "no notification from a muted conversation");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());

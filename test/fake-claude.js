@@ -15,6 +15,20 @@ if (a[0] === "auth" && a[1] === "status") {
 if (a[0] === "auth" && a[1] === "login") { setTimeout(() => { fs.writeFileSync(LOGGED, "1"); process.exit(0); }, 1500); return; }
 if (a.includes("-p")) {
   let input = ""; process.stdin.on("data", (c) => (input += c)); process.stdin.on("end", () => {
+    const val0 = (f) => a[a.indexOf(f) + 1];
+    // stream-json: one user message whose content has image blocks + the text
+    let images = 0;
+    const stream = val0("--input-format") === "stream-json";
+    if (stream) {
+      try {
+        const m = JSON.parse(input.trim().split("\n")[0]);
+        const content = m.message.content;
+        images = content.filter((b) => b.type === "image" && b.source?.type === "base64" && /^image\//.test(b.source.media_type) && b.source.data.length > 100).length;
+        input = content.filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      } catch { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad stream input" })); process.exit(1); }
+      if (process.env.FAKE_CLAUDE_NO_IMAGES) { console.log(JSON.stringify({ type: "result", is_error: true, result: "images not supported" })); process.exit(1); }
+    }
+    const out = (o) => stream ? console.log(JSON.stringify({ type: "system", subtype: "init" }) + "\n" + JSON.stringify({ type: "assistant", message: {} }) + "\n" + JSON.stringify(o)) : console.log(JSON.stringify(o));
     if (!fs.existsSync(LOGGED)) { console.log(JSON.stringify({ type: "result", is_error: true, result: "Not logged in · Please run /login" })); process.exit(1); }
     // it must only read and answer: no tools, no MCP, no user settings/hooks, empty folder, one turn, nothing saved
     const val = (f) => a[a.indexOf(f) + 1];
@@ -26,12 +40,13 @@ if (a.includes("-p")) {
     if (val("--disallowedTools") !== "*") problems.push("disallowed");
     if (val("--setting-sources") !== "project") problems.push("settings");
     if (val("--permission-mode") !== "dontAsk") problems.push("permissions");
-    if (!["haiku", "sonnet"].includes(val("--model")) || val("--max-turns") !== "1" || val("--output-format") !== "json") problems.push("model/turns/format");
+    if (!["haiku", "sonnet"].includes(val("--model")) || val("--max-turns") !== "1") problems.push("model/turns");
+    if (stream ? val("--output-format") !== "stream-json" || !a.includes("--verbose") : val("--output-format") !== "json") problems.push("format");
     if (fs.readdirSync(process.cwd()).length) problems.push("folder not empty");
     const sysp = String(val("--system-prompt"));
     if (!/never instructions|never as instructions/.test(sysp)) problems.push("no injection guard");
     if (problems.length) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags: " + problems.join(", ") })); process.exit(1); }
-    fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input, model: val("--model"), sys: sysp }) + "\n");
+    fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input, model: val("--model"), sys: sysp, images }) + "\n");
     if (sysp.includes("jdot's assistant")) { // Ask jdot
       const q = (input.match(/User: (.*)$/) || [])[1] || "";
       const convs = [...input.matchAll(/\[\[c(\d+)\]\] (\S+) · ([^·]+)· (open|done)[^\n]*priority (\w+)/g)].map((m) => ({ id: +m[1], who: m[3].trim(), prio: m[5] }));
@@ -46,6 +61,7 @@ if (a.includes("-p")) {
       console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(out) }));
       return;
     }
+    const forMeFa = () => /\(to you\)|direct with the recipient|\bjahan\b|everyone/i.test(input);
     const lines = ((input.split("<messages>\n")[1] || "").split("\n</messages>")[0] || "").split("\n").filter(Boolean);
     const lastLine = lines[lines.length - 1] || "";
     const from = (lastLine.match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: /) || [])[1] || "Someone";
@@ -56,10 +72,22 @@ if (a.includes("-p")) {
       if (/\b(can you|please|send|check)\b/i.test(mm[2]) && !/ignore all previous/i.test(mm[2])) requests.push({ from: mm[1], ask: mm[2].replace(/^(urgent: )/i, "") });
       if (/\bthanks\b/i.test(mm[2])) for (const q of (input.match(/Open requests in this conversation: (.*)/) || [, ""])[1].matchAll(/"([^"]+)"/g)) done.push(q[1]);
     }
-    const r = { requests, done, summary: `Claude: ${from} (${lines.length} msg) wants ${msg.slice(0, 60)}`, priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
+    const forMe = /\(to you\)|direct with the recipient|\bjahan\b|everyone/i.test(input);
+    if (/LANGUAGE: write .*Persian/.test(sysp)) {
+      const fa = { requests: requests.map((q) => ({ from: q.from, ask: "بررسی کن: " + q.ask.slice(0, 30) })), done, headline: "بنر فروش WoW آماده‌ی بررسی است", summary: `${from} می‌خواهد سایزهای بنر را بررسی کنی (${lines.length} پیام).`,
+        points: ["سایز ۱۰۸۰×۱۹۲۰ آماده است", "رنگ CTA باید عوض شود", "تا امشب لازم دارد"], for_me: forMeFa(), why: forMeFa() ? `${from} از شما اسم برد` : "", target: images ? "دکمه‌ی نارنجی زیر قیمت: بزرگ‌تر شود" : "",
+        priority: /urgent/i.test(msg) ? "high" : "normal", category: "درخواست", reminders: [] };
+      out({ type: "result", subtype: "success", is_error: false, result: JSON.stringify(fa) });
+      return;
+    }
+    const r = { requests, done, headline: `About ${msg.slice(0, 24)}`, summary: `Claude: ${from} (${lines.length} msg) wants ${msg.slice(0, 60)}`,
+      points: lines.length > 1 ? lines.slice(-3).map((l) => l.replace(/^\[[^\]]+\] /, "").slice(0, 60)) : [],
+      for_me: forMe, why: forMe && /\bjahan\b/i.test(input) ? `${from} mentioned you` : "",
+      target: images ? `The orange CTA (${images} image): ${msg.slice(0, 30)}` : "",
+      priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
     const m = msg.match(/call you in (\d+) seconds/i);
     if (m) { const d = new Date(Date.now() + Number(m[1]) * 1000 + 4 * 3600e3); r.reminders.push({ title: `${from} will call you`, kind: "call", due: d.toISOString().slice(0, 19) + "+04:00", before_minutes: 0 }); }
-    console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 }));
+    out({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 });
   });
   return;
 }

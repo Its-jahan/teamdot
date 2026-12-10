@@ -10,8 +10,11 @@
   const SOURCE = { telegram: "Telegram", figma: "Figma", plane: "Plane" };
   const OPEN_IN = { telegram: "Open in Telegram", figma: "Open in Figma", plane: "Open in Plane" };
   const PRIO = { high: "Urgent", normal: "Normal", low: "Low", pending: "Summary soon", unknown: "Not analyzed" };
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
-  const fmtDate = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+  // app language (English or Persian) comes from i18n.js, loaded first
+  const T = window.jdotT || ((str, vars) => String(str).replace(/\{(\w+)\}/g, (m, k) => (vars && k in vars ? vars[k] : m)));
+  const LANG = window.jdotLang || "en", LOC = LANG === "fa" ? "fa-IR" : "en-GB";
+  const rtf = new Intl.RelativeTimeFormat(LANG === "fa" ? "fa" : "en", { numeric: "auto" });
+  const fmtDate = new Intl.DateTimeFormat(LOC, { dateStyle: "medium", timeStyle: "short" });
 
   const S = {
     me: null, view: "open", q: "", items: [], counts: {}, selected: null, detail: null,
@@ -73,7 +76,7 @@
   function ago(ts) {
     const d = (ts * 1000 - Date.now()) / 1000;
     const a = Math.abs(d);
-    if (a < 45) return "just now";
+    if (a < 45) return T("just now");
     if (a < 3600) return rtf.format(Math.round(d / 60), "minute");
     if (a < 86400) return rtf.format(Math.round(d / 3600), "hour");
     if (a < 7 * 86400) return rtf.format(Math.round(d / 86400), "day");
@@ -130,6 +133,42 @@
   // the priority chip only means something once AI is on (or Tempo sent one)
   const prioChip = (p) => (p === "unknown" && (!S.me?.ai?.provider || S.me.ai.provider === "off")) ? null : el("span", { class: "chip prio", dataset: { p }, text: PRIO[p] || p });
   const whereText = (it) => it.is_group ? (it.place || "Group") : it.source === "telegram" ? "Direct" : it.place || "";
+  // a card is a chat on one day: a group by its name, a direct chat by the person
+  const convTitle = (it) => it.is_group ? (it.place || "Group chat") : it.sender || "—";
+  const timeFmt2 = new Intl.DateTimeFormat(LOC, { hour: "2-digit", minute: "2-digit" });
+  const dayFmt2 = new Intl.DateTimeFormat(LOC, { weekday: "short", day: "numeric", month: "short" });
+  function dayLabel(ts) {
+    const d = new Date(ts * 1000), t = new Date(); t.setHours(0, 0, 0, 0);
+    const diff = Math.round((t - new Date(d).setHours(0, 0, 0, 0)) / 86400000);
+    return diff === 0 ? T("Today") : diff === 1 ? T("Yesterday") : dayFmt2.format(d);
+  }
+  const spanText = (d) => { const a = timeFmt2.format(new Date((d.first || d.created) * 1000)), b = timeFmt2.format(new Date(d.created * 1000)); return `${dayLabel(d.created)} · ${a === b ? a : `${a}–${b}`}`; };
+  function faces(people, max = 4) {
+    const list = people || [];
+    return el("span", { class: "faces", "aria-hidden": "true" }, list.slice(0, max).map((n) => el("span", { class: "face", title: n, text: initial(n) })),
+      list.length > max && el("span", { class: "face more", text: `+${list.length - max}` }));
+  }
+  // Plane task ids in a summary link to the task
+  const planeUrl = (id) => { const p = S.me?.plane || {}; return `${p.base || "https://plane.blazingbros.io"}/${encodeURIComponent(p.workspace || "blazing")}/browse/${encodeURIComponent(id)}/`; };
+  function withTasks(text, tasks) {
+    const t = String(text || "");
+    if (!tasks?.length) return [t];
+    const prefixes = [...new Set(tasks.map((x) => x.split("-")[0]))].map((p) => p.replace(/[^A-Z0-9]/g, ""));
+    const re = new RegExp(`(?<![A-Za-z0-9])(${prefixes.join("|")})[\\s_-]?(\\d{1,6})(?![A-Za-z0-9])`, "gi");
+    const out = []; let last = 0;
+    for (const m of t.matchAll(re)) {
+      const id = `${m[1].toUpperCase()}-${Number(m[2])}`;
+      if (!tasks.includes(id)) continue;
+      out.push(t.slice(last, m.index), el("a", { class: "task-link", href: planeUrl(id), target: "_blank", rel: "noopener", title: T("Open {id} in Plane", { id }) }, m[0]));
+      last = m.index + m[0].length;
+    }
+    out.push(t.slice(last));
+    return out.filter((x) => x !== "");
+  }
+  function whyChip(it) {
+    if (!it.is_group || !it.for_me) return null;
+    return el("span", { class: "chip why-chip" }, icon("i-at"), it.why || "For you");
+  }
 
   // ── sign in with Tempo ──
   function showLogin(msg) {
@@ -162,6 +201,9 @@
   async function boot() {
     try { S.me = await api("/api/me"); }
     catch { showLogin("jdot couldn’t start its inbox. Quit and open it again."); return; }
+    // the app language is kept by the app too (e.g. after an update the page's storage could be new)
+    const al = S.me.prefs?.appLang;
+    if ((al === "en" || al === "fa") && al !== LANG) { let once = false; try { once = sessionStorage.getItem("td_lang_sync") === al; sessionStorage.setItem("td_lang_sync", al); } catch {} if (!once) { window.jdotSetLang?.(al); location.reload(); return; } }
     startStream();
     renderUpdate(S.me.update);
     if (!S.me.signedIn) { showLogin(S.me.status?.error || ""); return; }
@@ -189,7 +231,15 @@
     } catch { if (!quiet) toast("Couldn’t load messages. Try again."); }
     S.loading = false;
     renderList(); renderCounts();
-    $("#list-sub").textContent = S.items.length ? `${S.items.length} conversation${S.items.length === 1 ? "" : "s"}` : "";
+    $("#list-sub").textContent = S.items.length ? T(S.items.length === 1 ? "{n} conversation" : "{n} conversations", { n: S.items.length }) : "";
+    showSummarizing();
+  }
+  // chats that have new messages but no summary yet stay hidden; say how many are on their way
+  function showSummarizing() {
+    const n = S.counts.summarizing || 0, box = $("#summarizing");
+    box.hidden = !n || S.view === "people";
+    $("#summarizing-text").textContent = T(n === 1 ? "Summarizing {n} chat…" : "Summarizing {n} chats…", { n });
+    box.title = "New chats show up here once they’ve gone quiet and are summarized.";
   }
   function renderCounts() {
     for (const k of ["open", "urgent", "direct", "comments", "people"]) setCount($(`.count[data-c="${k}"]`), S.counts[k] || 0);
@@ -198,12 +248,12 @@
     desk?.setBadge?.(unread);
   }
   const EMPTY = {
-    open: ["Inbox zero", "No open messages. New ones from Tempo show up here automatically."],
+    open: ["Inbox zero", "Nothing needs you. A chat shows up here, already summarized, once it’s quiet and aimed at you (direct, a reply, a mention or your name)."],
     urgent: ["No urgent messages", "When one arrives you’ll also get a desktop notification."],
     direct: ["Nothing direct right now", "Private chats and things aimed at you show up here. Group messages stay in Open."],
     done: ["Nothing closed yet", "Messages marked “Done” collect here."],
     comments: ["No open comments", "Figma comments waiting on you show up here, one card per comment thread. They leave this list when you mark them Done or they’re resolved in Figma."],
-    all: ["No messages yet", "Your first Telegram chat, Figma comment or Plane task from Tempo will show up here."],
+    all: ["No chats yet", "Every chat from Tempo shows up here once it’s summarized, one card per chat per day, including group talk that isn’t aimed at you."],
   };
   function renderList(freshId) {
     const ul = $("#list");
@@ -212,7 +262,7 @@
     ul.replaceChildren();
     if (S.loading && !S.items.length) { for (let i = 0; i < 6; i++) ul.append(el("li", { class: "skeleton", "aria-hidden": "true" })); return; }
     if (!S.items.length) {
-      const [t, d] = S.q ? ["No results", `Nothing matches “${S.q}”.`] : EMPTY[S.view];
+      const [t, d] = S.q ? ["No results", T("Nothing matches “{q}”.", { q: S.q })] : EMPTY[S.view];
       ul.append(el("li", { class: "empty" }, el("div", {}, el("strong", { text: t }), d)));
       return;
     }
@@ -226,14 +276,18 @@
         el("span", { class: "bar", "aria-hidden": "true" }),
         el("span", {},
           el("span", { class: "row-top" },
-            el("span", { class: "row-sender", dir: "auto", text: it.sender || "—" }),
+            el("span", { class: "row-sender", dir: "auto", text: convTitle(it) }),
             el("time", { class: "row-time", text: ago(it.created), datetime: new Date(it.created * 1000).toISOString() })),
-          el("span", { class: "row-summary", dir: "auto", text: it.summary || it.subject || it.body }),
+          el("span", { class: "row-headline", dir: "auto", text: it.headline || it.summary || it.subject || it.body }),
+          it.headline && it.summary && el("span", { class: "row-summary", dir: "auto", text: it.summary }),
           el("span", { class: "row-meta" },
             prioChip(p),
             el("span", { class: "chip src", dataset: { s: it.source }, text: srcLabel(it.source) }),
-            where && el("span", { class: "chip" + (it.is_group ? " team-chip" : ""), dir: "auto", text: where }),
-            it.count > 1 && el("span", { class: "chip count-chip", text: `${it.count} messages` }),
+            whyChip(it),
+            ...(it.tasks || []).slice(0, 2).map((id) => el("span", { class: "chip task-chip", text: id })),
+            !it.is_group && it.source !== "telegram" && where && el("span", { class: "chip", dir: "auto", text: where }),
+            it.is_group && faces(it.people, 3),
+            it.updating && el("span", { class: "chip updating-chip", title: "New messages; the summary updates when the chat goes quiet" }, el("span", { class: "sum-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), "Updating"),
             it.muted && el("span", { class: "chip", title: "Muted", text: "Muted" }),
             it.status === "done" && el("span", { class: "chip", text: "Done" }),
             !it.read && p !== "low" && el("span", { class: "sr-only", text: "Unread" }))));
@@ -279,9 +333,9 @@
     ul.replaceChildren();
     const q = S.q.toLowerCase();
     const list = (S.people || []).filter((p) => !q || p.name.toLowerCase().includes(q));
-    $("#list-sub").textContent = list.length ? `${list.length} ${list.length === 1 ? "person" : "people"}` : "";
+    $("#list-sub").textContent = list.length ? T(list.length === 1 ? "{n} person" : "{n} people", { n: list.length }) : "";
     if (S.loading && !list.length) { for (let i = 0; i < 5; i++) ul.append(el("li", { class: "skeleton", "aria-hidden": "true" })); return; }
-    if (!list.length) { ul.append(el("li", { class: "empty" }, el("div", {}, el("strong", { text: q ? "No one matches" : "No people yet" }), q ? `Nobody called “${S.q}”.` : "Everyone who writes to you shows up here."))); return; }
+    if (!list.length) { ul.append(el("li", { class: "empty" }, el("div", {}, el("strong", { text: q ? "No one matches" : "No people yet" }), q ? T("Nobody called “{q}”.", { q: S.q }) : "Everyone who writes to you shows up here."))); return; }
     for (const p of list) {
       const btn = el("button", { class: "row person-row", type: "button", "aria-current": String(S.person === p.name), dataset: { person: p.name },
         onclick: () => loadPerson(p.name), onkeydown: (e) => {
@@ -292,8 +346,8 @@
         el("span", { class: "p-avatar", "aria-hidden": "true", text: initial(p.name) }),
         el("span", {},
           el("span", { class: "row-top" }, el("span", { class: "row-sender", dir: "auto", text: p.name }), p.last ? el("time", { class: "row-time", text: ago(p.last) }) : null),
-          el("span", { class: "row-meta" }, p.open ? el("span", { class: "chip pending-chip", text: `${p.open} pending` }) : el("span", { class: "chip good-chip", text: "All clear" }),
-            p.done ? el("span", { class: "chip", text: `${p.done} done` }) : null)));
+          el("span", { class: "row-meta" }, p.open ? el("span", { class: "chip pending-chip", text: T("{n} pending", { n: p.open }) }) : el("span", { class: "chip good-chip", text: "All clear" }),
+            p.done ? el("span", { class: "chip", text: T("{n} done", { n: p.done }) }) : null)));
       ul.append(el("li", {}, btn));
     }
     if (S.listMotion === "enter" && !calm()) { [...ul.querySelectorAll(".row")].forEach((r, i) => { r.style.setProperty("--i", Math.min(i, 12)); r.classList.add("enter"); }); S.listMotion = "flip"; }
@@ -314,7 +368,7 @@
   }
   function renderPerson(d, keep) {
     const reqRow = (r, open) => el("li", { class: "req" + (open ? "" : " done") },
-      el("button", { type: "button", class: "req-check", role: "checkbox", "aria-checked": String(!open), "aria-label": open ? `Mark done: ${r.text}` : `Mark not done: ${r.text}`,
+      el("button", { type: "button", class: "req-check", role: "checkbox", "aria-checked": String(!open), "aria-label": open ? T("Mark done: {t}", { t: r.text }) : T("Mark not done: {t}", { t: r.text }),
         onclick: async (e) => {
           const li = e.currentTarget.closest(".req");
           if (open && !calm()) { li.classList.add("completing"); await new Promise((r2) => setTimeout(r2, 320)); }
@@ -330,17 +384,17 @@
         el("button", { class: "btn btn-ghost btn-s back", type: "button", onclick: goBack }, icon("i-back"), "Back to people"),
         el("div", { class: "person-head" }, el("span", { class: "p-avatar big", "aria-hidden": "true", text: initial(d.name) }),
           el("div", {}, el("h2", { tabindex: "-1", dir: "auto", text: d.name }),
-            el("p", { class: "d-meta-text", text: d.open.length ? `${d.open.length} thing${d.open.length === 1 ? "" : "s"} waiting on you` : "Nothing pending" })))))];
+            el("p", { class: "d-meta-text", text: d.open.length ? T(d.open.length === 1 ? "{n} thing waiting on you" : "{n} things waiting on you", { n: d.open.length }) : "Nothing pending" })))))];
     if (d.open.length && S.goodShown === d.name) S.goodShown = null;
-    if (d.open.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: `What ${d.name.split(/\s+/)[0]} asked for` }), el("ul", { class: "reqs" }, d.open.map((r) => reqRow(r, true)))));
+    if (d.open.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: T("What {name} asked for", { name: d.name.split(/\s+/)[0] }) }), el("ul", { class: "reqs" }, d.open.map((r) => reqRow(r, true)))));
     else {
       const aiOn = S.me?.ai?.provider === "claude";
       // celebrate only when it turns good (not on every live refresh)
       const celebrate = S.goodShown !== d.name; S.goodShown = d.name;
       parts.push(el("div", { class: "card good-card" + (celebrate ? " celebrate" : "") },
         el("div", { class: "good-mark", "aria-hidden": "true" }, icon("i-check")),
-        el("div", {}, el("p", { class: "good-title", text: `You’re good to go with ${d.name.split(/\s+/)[0]}` }),
-          el("p", { class: "good-sub", text: aiOn ? `Nothing ${d.name.split(/\s+/)[0]} asked for is pending.` : "Nothing found — connect Claude so jdot can pick out what people ask you for." }),
+        el("div", {}, el("p", { class: "good-title", text: T("You’re good to go with {name}", { name: d.name.split(/\s+/)[0] }) }),
+          el("p", { class: "good-sub", text: aiOn ? T("Nothing {name} asked for is pending.", { name: d.name.split(/\s+/)[0] }) : "Nothing found — connect Claude so jdot can pick out what people ask you for." }),
           el("button", { type: "button", class: "btn btn-s btn-primary", onclick: async () => {
             try { await navigator.clipboard.writeText(goodToGoText(d)); toast("Copied. Paste it in your chat with " + d.name.split(/\s+/)[0] + "."); } catch { toast("Couldn’t copy. Try again."); }
           } }, "Copy “you’re good to go” message"))));
@@ -348,7 +402,7 @@
     if (!d.open.length && d.waiting.length && S.me?.ai?.provider !== "claude") parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: "Open messages" }),
       el("ul", { class: "reqs" }, d.waiting.map((w) => el("li", { class: "req" }, el("div", { class: "req-body" }, el("p", { class: "req-text", dir: "auto", text: w.text }),
         el("p", { class: "req-meta" }, `${w.where} · ${ago(w.created)}`, el("button", { type: "button", class: "link", onclick: () => select(w.id) }, "Open chat"))))))));
-    if (d.done.length) parts.push(el("details", { class: "card done-card" }, el("summary", { class: "card-label", text: `Done in the last 2 weeks (${d.done.length})` }), el("ul", { class: "reqs" }, d.done.map((r) => reqRow(r, false)))));
+    if (d.done.length) parts.push(el("details", { class: "card done-card" }, el("summary", { class: "card-label", text: T("Done in the last 2 weeks ({n})", { n: d.done.length }) }), el("ul", { class: "reqs" }, d.done.map((r) => reqRow(r, false)))));
     $("#detail").replaceChildren(...parts);
     if (!keep) { $("#detail-scroll").scrollTop = 0; enter($("#detail"), "enter", true); if (isNarrow()) $("#detail h2")?.focus(); }
   }
@@ -377,48 +431,86 @@
 
   function renderDetail() {
     const d = S.detail; if (!d) return;
-    const where = whereText(d);
     const head = el("div", { class: "d-head" },
       el("div", { class: "d-title" },
         el("button", { class: "btn btn-ghost btn-s back", type: "button", onclick: goBack }, icon("i-back"), "Back to list"),
-        el("h2", { tabindex: "-1", dir: "auto", text: d.sender || "—" }),
+        el("h2", { tabindex: "-1", dir: "auto", text: convTitle(d) }),
         el("div", { class: "d-meta" },
           prioChip(d.priority),
           el("span", { class: "chip src", dataset: { s: d.source }, text: srcLabel(d.source) }),
-          where && el("span", { class: "chip" + (d.is_group ? " team-chip" : ""), dir: "auto", text: d.is_group ? `Group · ${where}` : where }),
+          d.is_group && el("span", { class: "chip team-chip", text: "Group" }),
+          !d.is_group && d.source !== "telegram" && d.place && el("span", { class: "chip", dir: "auto", text: d.place }),
           d.category && el("span", { class: "chip", text: d.category }),
-          el("time", { datetime: new Date(d.created * 1000).toISOString(), title: fmtDate.format(new Date(d.created * 1000)), text: ago(d.created) }))),
+          d.muted && el("span", { class: "chip", text: "Muted" }),
+          el("time", { datetime: new Date(d.created * 1000).toISOString(), title: fmtDate.format(new Date(d.created * 1000)), text: spanText(d) }))),
       el("div", { class: "d-actions" },
         d.url && /^https?:\/\//.test(d.url) && el("a", { class: "btn btn-s", href: d.url, target: "_blank", rel: "noopener" }, icon("i-ext"), OPEN_IN[d.source] || "Open original"),
-        el("button", { class: "btn btn-s", type: "button", "aria-pressed": String(!!d.muted), title: d.muted ? "Notifications from this conversation are off" : "Stop notifications from this conversation",
-          onclick: async () => { try { S.detail = await api(`/api/items/${d.id}/mute`, { method: "POST", body: { on: !d.muted } }); renderDetail(); loadList({ quiet: true }); toast(S.detail.muted ? "Muted. You won’t get notifications from this conversation." : "Unmuted."); } catch {} } },
+        el("button", { class: "btn btn-s", type: "button", "aria-pressed": String(!!d.muted), title: d.muted ? "Notifications from this chat are off" : "Stop notifications from this chat",
+          onclick: async () => { try { S.detail = await api(`/api/items/${d.id}/mute`, { method: "POST", body: { on: !d.muted } }); renderDetail(); loadList({ quiet: true }); toast(S.detail.muted ? "Muted. You won’t get notifications from this chat." : "Unmuted."); } catch {} } },
           icon("i-mute"), d.muted ? "Unmute" : "Mute"),
         el("button", { class: "btn btn-s", type: "button", onclick: () => setItemStatus(d.status === "open" ? "done" : "open") }, icon("i-check"), d.status === "open" ? "Done" : "Reopen")));
 
-    let ai;
-    if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "jdot summarizes the whole conversation once it goes quiet for a couple of minutes, so your AI usage stays low." });
-    else if (d.summary) ai = el("p", { class: "ai-summary", dir: "auto", text: d.summary });
-    else { const on = S.me?.ai?.provider && S.me.ai.provider !== "off";
-      ai = el("p", { class: "ai-pending" }, on ? "No summary yet. The messages are below." : "AI summaries are off. ",
-        !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Connect Claude")); }
-
-    const parts = [head,
-      el("div", { class: "card ai-card" }, el("p", { class: "card-label" }, icon("i-spark"), "Summary"), ai),
-      threadCard(d),
-      reminderCard(d)];
+    const parts = [head, summaryCard(d), d.shot && shotCard(d), askedCard(d), reminderCard(d)];
     if (d.notes?.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: "Your notes" }),
       el("ol", { class: "timeline" }, d.notes.map((n) => el("li", { class: "tl note" },
         el("div", {}, el("div", { class: "tl-text" }, el("time", { text: ago(n.created), title: fmtDate.format(new Date(n.created * 1000)) })),
           el("div", { class: "tl-bubble", dir: "auto", text: n.text })))))));
+    // the messages themselves only when there's no summary to read instead (Claude not connected or it failed)
+    if (!d.summary) parts.push(threadCard(d));
     $("#detail").replaceChildren(...parts.filter(Boolean));
   }
-  // every message of the conversation, oldest first, newest at the bottom
+  // the summary is the conversation: what it's about, the outcome, the points that matter, who took part
+  function summaryCard(d) {
+    if (!d.summary) {
+      const on = S.me?.ai?.provider && S.me.ai.provider !== "off";
+      return el("section", { class: "card sum-card empty-sum" }, el("p", { class: "card-label" }, icon("i-spark"), "Summary"),
+        el("p", { class: "ai-pending" }, on ? "Claude couldn’t summarize this chat, so the messages are below." : "Connect Claude and every chat is summarized here, so you don’t have to read the messages. ",
+          !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Connect Claude")));
+    }
+    const why = !d.is_group ? (d.source === "figma" ? "Comment for you" : "Direct chat") : d.for_me ? d.why || "For you" : "Not aimed at you";
+    return el("section", { class: "card sum-card" + (d.updating ? " is-updating" : ""), "aria-label": "Summary" },
+      el("div", { class: "sum-top" },
+        el("p", { class: "card-label" }, icon("i-spark"), "Summary"),
+        el("span", { class: "chip why-chip" + (d.is_group && !d.for_me ? " not-me" : "") }, icon(d.is_group ? "i-at" : "i-user"), why)),
+      el("h3", { class: "sum-headline", dir: "auto" }, withTasks(d.headline || d.summary, d.tasks)),
+      d.headline && el("p", { class: "sum-text", dir: "auto" }, withTasks(d.summary, d.tasks)),
+      d.points?.length > 0 && el("ul", { class: "sum-points" }, d.points.map((x) => el("li", { dir: "auto" }, withTasks(x, d.tasks)))),
+      d.tasks?.length > 0 && el("div", { class: "sum-tasks" }, d.tasks.map((id) => el("a", { class: "task-chip", href: planeUrl(id), target: "_blank", rel: "noopener", title: T("Open {id} in Plane", { id }) }, icon("i-ext"), id))),
+      d.updating && el("p", { class: "sum-updating", role: "status" }, el("span", { class: "sum-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), "New messages. The summary updates once the chat is quiet."),
+      el("div", { class: "sum-foot" }, faces(d.people, 5),
+        el("span", { text: `${d.people.length > 1 ? T("{n} people", { n: d.people.length }) + " · " : ""}${T(d.total === 1 ? "{n} message" : "{n} messages", { n: d.total })} · ${spanText(d)}` })));
+  }
+  // Figma: the design around the comment, with its pin, and what Claude reads it as
+  function shotCard(d) {
+    const sh = d.shot, img = el("img", { src: `/api/items/${sh.id}/shot`, alt: d.target ? T("Design around the comment: {t}", { t: d.target }) : T("Design around the comment"), width: sh.w, height: sh.h, loading: "lazy" });
+    const pin = sh.pin && el("span", { class: "shot-pin", "aria-hidden": "true" });
+    if (pin) { pin.style.left = `${(sh.pin.x / sh.w) * 100}%`; pin.style.top = `${(sh.pin.y / sh.h) * 100}%`; } // CSSOM: the page's CSP blocks style attributes
+    const frame = el("div", { class: "shot-frame" }, img, pin);
+    return el("section", { class: "card shot-card", "aria-label": "Where the comment points" },
+      el("p", { class: "card-label" }, icon("i-pin"), "Where it points"),
+      d.url && /^https?:\/\//.test(d.url) ? el("a", { class: "shot-link", href: d.url, target: "_blank", rel: "noopener", title: "Open in Figma" }, frame) : frame,
+      d.target && el("p", { class: "shot-target", dir: "auto" }, withTasks(d.target, d.tasks)));
+  }
+  // what people asked of you in this chat (also on the People page)
+  function askedCard(d) {
+    const reqs = d.requests || [];
+    if (!reqs.length) return null;
+    return el("section", { class: "card" }, el("p", { class: "card-label", text: "Asked of you" }),
+      el("ul", { class: "reqs" }, reqs.map((r) => el("li", { class: "req" },
+        el("button", { type: "button", class: "req-check", role: "checkbox", "aria-checked": "false", "aria-label": T("Mark done: {t}", { t: r.text }),
+          onclick: async (e) => {
+            const li = e.currentTarget.closest(".req");
+            if (!calm()) { li.classList.add("completing"); await new Promise((r2) => setTimeout(r2, 320)); }
+            try { await api(`/api/requests/${r.id}`, { method: "POST", body: { status: "done" } }); refreshDetail(); }
+            catch { li.classList.remove("completing"); toast("That didn’t work. Try again."); } } }),
+        el("div", { class: "req-body" }, el("p", { class: "req-text", dir: "auto", text: r.text }), el("p", { class: "req-meta", text: `${r.person} · ${ago(r.created)}` }))))));
+  }
+  // only used when there's no summary
   function threadCard(d) {
-    const msgs = d.messages || [];
-    const label = msgs.length > 1 ? `Messages (${d.total > msgs.length ? `last ${msgs.length} of ${d.total}` : msgs.length})` : "Message";
+    const msgs = (d.messages || []).slice(-30);
     let lastSender = "";
     return el("div", { class: "card" },
-      el("p", { class: "card-label", text: label }),
+      el("p", { class: "card-label", text: T("Messages ({n})", { n: d.total }) }),
       el("ol", { class: "thread" }, msgs.map((m) => {
         const same = m.sender === lastSender; lastSender = m.sender;
         return el("li", { class: "msg" + (same ? " same" : "") + (m.status === "done" ? " done" : "") },
@@ -470,7 +562,7 @@
     const c = $("#conn"), state = st.tempo === "live" ? "live" : st.tempo === "offline" ? "off" : "connecting";
     c.dataset.state = state;
     $(".conn-text", c).textContent = STATE_TEXT[st.tempo] || "Connecting…";
-    c.title = st.tempo === "offline" ? `Can’t reach Tempo: ${st.error || "no connection"}. Click to try now.` : st.last_sync ? `Last synced ${ago(st.last_sync)}. Click to sync now.` : "Click to sync now.";
+    c.title = st.tempo === "offline" ? T("Can’t reach Tempo: {e}. Click to try now.", { e: st.error || T("no connection") }) : st.last_sync ? T("Last synced {t}. Click to sync now.", { t: ago(st.last_sync) }) : T("Click to sync now.");
     const b = $("#banner");
     if (st.tempo === "offline") { b.hidden = false; b.className = "banner error"; b.textContent = "Can’t reach Tempo right now. jdot keeps trying; anything that arrives meanwhile will show up once it’s back."; }
     else if (st.ai === "claude_auth") { b.hidden = false; b.className = "banner"; b.replaceChildren("Claude isn’t signed in on this computer any more, so new messages aren’t summarized. ", el("button", { type: "button", class: "link", onclick: () => { openSettings(); claudeSetup(); } }, "Sign in to Claude again")); }
@@ -514,12 +606,13 @@
     if (mode === "off" || p === "low" || (mode === "urgent" && p !== "high")) return;
     const urgent = p === "high";
     if (document.hasFocus() && !desk?.isHidden?.()) {
-      if (urgent) toast(`Urgent message from ${d.sender}`, { label: "Open", run: () => select(d.id) });
+      if (urgent) toast(`${T("Urgent")}: ${d.is_group && d.place ? d.place : d.sender}${d.headline ? ` · ${d.headline}` : ""}`, { label: T("Open it"), run: () => select(d.id) });
       if (urgent && S.prefs.sound) beep();
       return;
     }
-    const where = d.is_group && d.place ? ` in ${d.place}` : "";
-    const title = `${urgent ? "Urgent — " : ""}${d.sender}${where} · ${srcLabel(d.source)}`;
+    // a group chat by its name, a direct chat by the person; the summary is the message
+    const who = d.is_group && d.place ? d.place : d.sender;
+    const title = `${urgent ? T("Urgent") + " — " : ""}${who}${d.headline ? `: ${d.headline}` : ""}`;
     const body = d.summary || "";
     if (desk?.notify) desk.notify({ id: d.id, title, body, urgent, silent: !(urgent && S.prefs.sound) });
     else if ("Notification" in window && Notification.permission === "granted") {
@@ -543,7 +636,7 @@
   // ── menu ──
   const meBtn = $("#me-btn"), menu = $("#me-menu");
   function toggleMenu(open) { menu.hidden = !open; meBtn.setAttribute("aria-expanded", String(open)); if (open) $('input[name="notify"]:checked', menu)?.focus(); }
-  meBtn.addEventListener("click", () => toggleMenu(menu.hidden));
+  meBtn.addEventListener("click", () => { toggleMenu(menu.hidden); if (!menu.hidden) toggleRem(false); });
   document.addEventListener("click", (e) => { if (!menu.hidden && !e.target.closest(".menu-wrap")) toggleMenu(false); });
   $$('input[name="notify"]').forEach((r) => r.addEventListener("change", () => { S.prefs.notify = r.value; savePrefs(); }));
   $("#sound").addEventListener("change", (e) => { S.prefs.sound = e.target.checked; savePrefs(); });
@@ -572,29 +665,29 @@
   $("#logout").addEventListener("click", () => { toggleMenu(false); signOut(); });
 
   // ── reminders ──
-  const timeFmt = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const dayFmt = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" });
+  const timeFmt = new Intl.DateTimeFormat(LOC, { hour: "2-digit", minute: "2-digit" });
+  const dayFmt = new Intl.DateTimeFormat(LOC, { weekday: "short", day: "numeric", month: "short" });
   function when(ts) {
     const d = new Date(ts * 1000), now = new Date();
     const day = new Date(d.getFullYear(), d.getMonth(), d.getDate()), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const diff = Math.round((day - today) / 86400000);
-    const dayLabel = diff === 0 ? "Today" : diff === 1 ? "Tomorrow" : diff === -1 ? "Yesterday" : dayFmt.format(d);
+    const dayLabel = diff === 0 ? T("Today") : diff === 1 ? T("Tomorrow") : diff === -1 ? T("Yesterday") : dayFmt.format(d);
     return `${dayLabel} ${timeFmt.format(d)}`;
   }
   function remWhen(r) {
-    if (r.status === "fired") return `Ringing — ${when(r.due)}`;
-    if (r.fire_at > r.due + 30) return `Snoozed — rings ${when(r.fire_at)} (was due ${timeFmt.format(new Date(r.due * 1000))})`;
-    if (r.fire_at < r.due - 30) return `${when(r.due)} · rings ${Math.round((r.due - r.fire_at) / 60)} min before`;
+    if (r.status === "fired") return T("Ringing — {t}", { t: when(r.due) });
+    if (r.fire_at > r.due + 30) return T("Snoozed — rings {t} (was due {d})", { t: when(r.fire_at), d: timeFmt.format(new Date(r.due * 1000)) });
+    if (r.fire_at < r.due - 30) return `${when(r.due)} · ${T("rings {n} min before", { n: Math.round((r.due - r.fire_at) / 60) })}`;
     return when(r.due);
   }
-  const until = (ts) => { const m = Math.round((ts * 1000 - Date.now()) / 60000); return m <= 0 ? "now" : m < 60 ? `in ${m} min` : ago(ts); };
+  const until = (ts) => { const m = Math.round((ts * 1000 - Date.now()) / 60000); return m <= 0 ? T("now") : m < 60 ? T("in {n} min", { n: m }) : ago(ts); };
   S.reminders = [];
   async function loadReminders() {
     try { S.reminders = (await api("/api/reminders")).reminders; } catch { return; }
     const n = S.reminders.length;
-    setCount($("#rem-count"), n); setCount($("#rem-side-count"), n);
-    $("#rem-btn").setAttribute("aria-label", n ? `Reminders, ${n} upcoming` : "Reminders");
-    if ($("#reminders").open) renderReminderList();
+    setCount($("#rem-count"), n);
+    $("#rem-btn").setAttribute("aria-label", n ? T("Reminders, {n} upcoming", { n }) : T("Reminders"));
+    if (!remTray.hidden) renderReminderList();
   }
   function renderReminderList() {
     const ul = $("#rem-list");
@@ -602,13 +695,18 @@
     ul.replaceChildren(...S.reminders.map((r) => el("li", { class: "rem", dataset: { status: r.status } },
       el("span", { class: "rem-title", dir: "auto", text: r.title }),
       el("span", { class: "rem-actions" },
-        r.item_id && el("button", { class: "btn btn-ghost btn-s", type: "button", onclick: () => { $("#reminders").close(); select(r.item_id); } }, "Open"),
+        r.item_id && el("button", { class: "btn btn-ghost btn-s", type: "button", onclick: () => { toggleRem(false); select(r.item_id); } }, "Open it"),
         el("button", { class: "btn btn-s", type: "button", onclick: () => reminderAction(r.id, "cancel") }, "Cancel")),
       el("span", { class: "rem-when", text: `${remWhen(r)}${r.sender ? " · " + r.sender : ""}` }))));
   }
-  const openReminders = () => { $("#reminders").showModal(); renderReminderList(); loadReminders(); };
-  $("#rem-btn").addEventListener("click", openReminders);
-  $("#rem-side").addEventListener("click", openReminders);
+  // upcoming reminders: a tray under the bell in the top bar
+  const remTray = $("#rem-tray"), remBtn = $("#rem-btn");
+  function toggleRem(open) {
+    remTray.hidden = !open; remBtn.setAttribute("aria-expanded", String(open));
+    if (open) { toggleMenu(false); renderReminderList(); loadReminders(); }
+  }
+  remBtn.addEventListener("click", () => toggleRem(remTray.hidden));
+  document.addEventListener("click", (e) => { if (!remTray.hidden && !e.target.closest(".rem-wrap")) toggleRem(false); });
   async function reminderAction(id, action, body) {
     try { await api(`/api/reminders/${id}/${action}`, { method: "POST", body: body || {} }); }
     catch { toast("Couldn’t update the reminder. Try again."); return false; }
@@ -621,7 +719,7 @@
       el("span", { class: "rem-when", text: remWhen(r) })));
     const at = (h, m, addDays = 0) => { const t = new Date(); t.setDate(t.getDate() + addDays); t.setHours(h, m, 0, 0); return t.getTime() / 1000; };
     const add = async (due) => {
-      try { const r = await api(`/api/items/${d.id}/reminders`, { method: "POST", body: { due } }); if (S.selected === d.id) { S.detail = r.item; renderDetail(); } loadReminders(); toast(`Reminder set for ${when(due)}.`); }
+      try { const r = await api(`/api/items/${d.id}/reminders`, { method: "POST", body: { due } }); if (S.selected === d.id) { S.detail = r.item; renderDetail(); } loadReminders(); toast(T("Reminder set for {t}.", { t: when(due) })); }
       catch { toast("That time doesn’t work. Pick a time in the future."); }
     };
     const tonight = at(21, 0), dtInput = el("input", { class: "input", type: "datetime-local", "aria-label": "Custom reminder time" });
@@ -653,14 +751,14 @@
     $("#alarm-kicker").textContent = r.kind === "call" ? "Call" : r.kind === "deadline" ? "Deadline" : r.kind === "meeting" ? "Meeting" : "Reminder";
     $("#alarm-title").textContent = r.title;
     const late = r.due * 1000 < Date.now() - 60000;
-    $("#alarm-when").textContent = late ? `Was due ${when(r.due)}` : `${when(r.due)} · ${until(r.due)}`;
-    $("#alarm-body").textContent = r.summary ? `${r.sender ? r.sender + "’s message" : "Message"}${r.item_created ? " at " + timeFmt.format(new Date(r.item_created * 1000)) : ""}: ${r.summary}` : "";
+    $("#alarm-when").textContent = late ? T("Was due {t}", { t: when(r.due) }) : `${when(r.due)} · ${until(r.due)}`;
+    $("#alarm-body").textContent = r.summary ? `${r.sender ? T("{name}’s message", { name: r.sender }) : T("Message")}${r.item_created ? " " + T("at {t}", { t: timeFmt.format(new Date(r.item_created * 1000)) }) : ""}: ${r.summary}` : "";
     $("#alarm-open").hidden = !r.item_id;
     if (!alarm.open) alarm.showModal();
     $("#alarm-done").focus();
     ring();
-    const body = late ? `Was due ${when(r.due)}` : `${when(r.due)} · ${until(r.due)}`;
-    if (desk?.alarm) desk.alarm({ id: r.item_id || 0, title: `Reminder: ${r.title}`, body });
+    const body = late ? T("Was due {t}", { t: when(r.due) }) : `${when(r.due)} · ${until(r.due)}`;
+    if (desk?.alarm) desk.alarm({ id: r.item_id || 0, title: T("Reminder: {t}", { t: r.title }), body });
   }
   function closeAlarm(id) {
     if (alarmCurrent && id !== undefined && alarmCurrent.id !== id) { const i = alarmQueue.findIndex((x) => x.id === id); if (i >= 0) alarmQueue.splice(i, 1); return; }
@@ -690,13 +788,13 @@
   async function renderSettings({ fill } = {}) {
     try { S.me = await api("/api/me"); } catch { return; }
     const m = S.me, u = m.user || {};
-    $("#acc-tempo-who").textContent = `Signed in as ${u.name || "you"}${u.email ? ` (${u.email})` : ""}.`;
+    $("#acc-tempo-who").textContent = T("Signed in as {name}.", { name: `${u.name || T("you")}${u.email ? ` (${u.email})` : ""}` });
     $("#acc-tempo-state").textContent = STATE_LONG[m.status.tempo] + (m.status.tempo === "offline" && m.status.error ? ` · ${m.status.error}` : "");
     $("#acc-tempo-sync").textContent = m.status.last_sync ? `${ago(m.status.last_sync)} (${fmtDate.format(new Date(m.status.last_sync * 1000))})` : "Not yet";
     $("#acc-tempo-base").textContent = m.tempo.base.replace(/^https?:\/\//, "");
-    $("#acc-version").textContent = `Version ${m.version}`;
+    $("#acc-version").textContent = T("Version {v}", { v: m.version });
     renderClaude();
-    renderNotes();
+    renderNotes(); renderLang();
   }
   // ── "Use my Claude subscription" ──
   function renderClaude() {
@@ -709,8 +807,8 @@
     else if (c.step === "installing") { st.textContent = "Installing Claude Code from Anthropic. This takes a minute or two…"; go.disabled = true; go.textContent = "Installing…"; }
     else if (c.step === "login") { st.textContent = "A Terminal window opened and your browser is showing Claude’s sign-in page. Sign in there, then come back. This updates by itself."; go.disabled = true; go.textContent = "Waiting for sign-in…"; }
     else if (c.step === "error") { st.className = "cl-status err"; st.textContent = c.error; go.textContent = "Try again"; }
-    else if (using && c.loggedIn) { st.className = "cl-status ok"; st.textContent = `✓ Connected to Claude${who ? ` (${who})` : ""}. New messages are summarized with your plan.`; go.textContent = "Stop using Claude"; }
-    else if (c.loggedIn) { st.textContent = `Claude Code is signed in on this computer${who ? ` (${who})` : ""}.`; go.textContent = "Use Claude"; }
+    else if (using && c.loggedIn) { st.className = "cl-status ok"; st.textContent = T("✓ Connected to Claude{who}. New messages are summarized with your plan.", { who: who ? ` (${who})` : "" }); go.textContent = "Stop using Claude"; }
+    else if (c.loggedIn) { st.textContent = T("Claude Code is signed in on this computer{who}.", { who: who ? ` (${who})` : "" }); go.textContent = "Use Claude"; }
     else if (using) { st.className = "cl-status err"; st.textContent = "Claude Code isn’t signed in, so messages aren’t summarized."; go.textContent = "Sign in to Claude"; }
     else { st.textContent = c.installed ? "Claude Code is installed but not signed in." : "Claude Code isn’t installed yet. jdot installs it for you."; go.textContent = "Connect Claude"; }
     chip.textContent = using && c.loggedIn ? "On" : "Recommended";
@@ -750,15 +848,15 @@
   };
   function actionText(a) {
     switch (a.type) {
-      case "add_reminder": return [icon("i-bell"), `Reminder: ${a.title}`, el("span", { class: "act-sub", text: when(a.due) })];
-      case "cancel_reminder": return [icon("i-bell"), `Cancel reminder: ${a.title}`];
+      case "add_reminder": return [icon("i-bell"), T("Reminder: {t}", { t: a.title }), el("span", { class: "act-sub", text: when(a.due) })];
+      case "cancel_reminder": return [icon("i-bell"), T("Cancel reminder: {t}", { t: a.title })];
       case "remember": return [icon("i-spark"), "Remember: ", el("span", { dir: "auto", text: `“${a.text}”` })];
       case "forget": return [icon("i-spark"), "Forget: ", el("span", { dir: "auto", text: `“${a.text}”` })];
-      case "complete_request": return [icon("i-check"), `Done: ${a.text}`, el("span", { class: "act-sub", text: `asked by ${a.person}` })];
-      case "mark_done": return [icon("i-check"), `Mark the conversation with ${a.label} done`];
-      case "reopen": return [icon("i-check"), `Reopen the conversation with ${a.label}`];
-      case "mute": return [icon("i-mute"), a.on ? `Mute ${a.label} (no notifications)` : `Unmute ${a.label}`];
-      case "set_preference": return [icon("i-link"), a.key === "quiet_minutes" ? `Summarise chats after ${a.value} quiet minute${a.value === 1 ? "" : "s"}` : (PREF_TEXT[a.key] || {})[String(a.value)] || `${a.key}: ${a.value}`];
+      case "complete_request": return [icon("i-check"), T("Done: {t}", { t: a.text }), el("span", { class: "act-sub", text: T("asked by {name}", { name: a.person }) })];
+      case "mark_done": return [icon("i-check"), T("Mark the conversation with {name} done", { name: a.label })];
+      case "reopen": return [icon("i-check"), T("Reopen the conversation with {name}", { name: a.label })];
+      case "mute": return [icon("i-mute"), a.on ? T("Mute {name} (no notifications)", { name: a.label }) : T("Unmute {name}", { name: a.label })];
+      case "set_preference": return [icon("i-link"), a.key === "quiet_minutes" ? T(a.value === 1 ? "Summarise chats after {n} quiet minute" : "Summarise chats after {n} quiet minutes", { n: a.value }) : (PREF_TEXT[a.key] || {})[String(a.value)] || `${a.key}: ${a.value}`];
       default: return [a.type];
     }
   }
@@ -833,17 +931,40 @@
     let notes = []; try { notes = (await api("/api/notes")).notes; } catch {}
     $("#notes-list").replaceChildren(...(notes.length ? notes.map((n) => el("li", {},
       el("span", { dir: "auto", text: n.text }),
-      el("button", { type: "button", class: "btn btn-ghost btn-s", "aria-label": `Remove note: ${n.text}`, onclick: async () => { await api(`/api/notes/${n.id}/delete`, { method: "POST" }).catch(() => {}); renderNotes(); } }, "Remove")))
+      el("button", { type: "button", class: "btn btn-ghost btn-s", "aria-label": T("Remove note: {t}", { t: n.text }), onclick: async () => { await api(`/api/notes/${n.id}/delete`, { method: "POST" }).catch(() => {}); renderNotes(); } }, "Remove")))
       : [el("li", { class: "notes-empty", text: "No notes yet." })]));
-    if (document.activeElement !== $("#quiet-min")) $("#quiet-min").value = S.me?.prefs?.quietMinutes || 2;
+    if (document.activeElement !== $("#quiet-min")) $("#quiet-min").value = S.me?.prefs?.quietMinutes || 5;
+    if (document.activeElement !== $("#names")) $("#names").value = (S.me?.prefs?.names || []).join(", ");
   }
   $("#notes-form").addEventListener("submit", async (e) => {
     e.preventDefault(); const t = $("#notes-text").value.trim(); if (!t) return $("#notes-text").focus();
     try { await api("/api/notes", { method: "POST", body: { text: t } }); $("#notes-text").value = ""; renderNotes(); } catch (ex) { toast(ex.message); }
   });
+  // ── language: the app (menus, buttons) and the summaries are set separately ──
+  function renderLang() {
+    $$("[data-app-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.appLang === LANG)));
+    const sl = S.me?.prefs?.summaryLang || "en";
+    $$("[data-sum-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.sumLang === sl)));
+  }
+  $$("[data-app-lang]").forEach((b) => b.addEventListener("click", async () => {
+    const l = b.dataset.appLang; if (l === LANG) return;
+    window.jdotSetLang?.(l);
+    try { await api("/api/settings/prefs", { method: "POST", body: { appLang: l } }); } catch {}
+    location.reload();
+  }));
+  $$("[data-sum-lang]").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      S.me = await api("/api/settings/prefs", { method: "POST", body: { summaryLang: b.dataset.sumLang } }); renderLang();
+      toast(T(b.dataset.sumLang === "fa" ? "Summaries are in Persian now. Today’s open chats are summarized again." : "Summaries are in English now. Today’s open chats are summarized again."));
+    } catch { toast(T("Couldn’t save. Try again.")); }
+  }));
+  $("#names").addEventListener("change", async (e) => {
+    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { names: e.target.value } }); e.target.value = S.me.prefs.names.join(", "); toast("Saved. New group messages with these names reach Open."); }
+    catch { toast("Couldn’t save. Try again."); }
+  });
   $("#quiet-min").addEventListener("change", async (e) => {
-    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { quietMinutes: Number(e.target.value) } }); toast(`Chats are summarised after ${S.me.prefs.quietMinutes} quiet minute${S.me.prefs.quietMinutes === 1 ? "" : "s"}.`); }
-    catch (ex) { toast(ex.message); e.target.value = S.me?.prefs?.quietMinutes || 2; }
+    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { quietMinutes: Number(e.target.value) } }); toast(T(S.me.prefs.quietMinutes === 1 ? "Group chats are summarised after {n} quiet minute." : "Group chats are summarised after {n} quiet minutes.", { n: S.me.prefs.quietMinutes })); }
+    catch (ex) { toast(ex.message); e.target.value = S.me?.prefs?.quietMinutes || 5; }
   });
 
   // ── required update ──
@@ -858,22 +979,22 @@
     const notes = String(u.notes || "").replace(/\r/g, "").trim();
     $("#up-notes").hidden = !notes; $("#up-notes").textContent = notes;
     const go = $("#up-go"), err = $("#up-error"), prog = $("#up-progress");
-    err.hidden = u.status !== "error"; err.textContent = u.status === "error" ? `The update didn’t finish: ${u.error}` : "";
+    err.hidden = u.status !== "error"; err.textContent = u.status === "error" ? T("The update didn’t finish: {e}", { e: u.error }) : "";
     prog.hidden = !["downloading", "installing"].includes(u.status);
     const pct = Math.round((u.progress || 0) * 100);
     $("#up-bar").style.width = pct + "%"; prog.setAttribute("aria-valuenow", String(pct));
-    if (u.status === "downloading") { go.disabled = true; go.textContent = `Downloading… ${pct}%`; $("#up-lead").textContent = "Downloading the new version. Keep jdot open."; }
+    if (u.status === "downloading") { go.disabled = true; go.textContent = T("Downloading… {n}%", { n: pct }); $("#up-lead").textContent = "Downloading the new version. Keep jdot open."; }
     else if (u.status === "installing") { go.disabled = true; go.textContent = "Restarting jdot…"; $("#up-lead").textContent = "Installing. jdot will close and open again by itself in a few seconds."; }
     else {
       go.disabled = false; go.textContent = u.status === "error" ? "Try again" : "Update to new version";
-      $("#up-lead").textContent = `jdot ${u.latest} is ready. You need to update to keep using jdot. It takes about a minute, and jdot restarts by itself.`;
+      $("#up-lead").textContent = T("jdot {v} is ready. You need to update to keep using jdot. It takes about a minute, and jdot restarts by itself.", { v: u.latest });
     }
     if (!was) go.focus();
   }
   $("#up-go").addEventListener("click", async () => { $("#up-go").disabled = true; try { await api("/api/update/install", { method: "POST" }); } catch (e) { renderUpdate({ ...(S.me?.update || {}), status: "error", error: e.message, required: true }); } });
   $("#acc-update").addEventListener("click", async () => {
     const b = $("#acc-update"); b.disabled = true; b.textContent = "Checking…";
-    try { const u = await api("/api/update/check", { method: "POST" }); renderUpdate(u); if (!u.required) toast(`You have the latest version (${u.current}).`); }
+    try { const u = await api("/api/update/check", { method: "POST" }); renderUpdate(u); if (!u.required) toast(T("You have the latest version ({v}).", { v: u.current })); }
     catch { toast("Couldn’t check for updates. Try again later."); }
     finally { b.disabled = false; b.textContent = "Check for updates"; }
   });
@@ -886,10 +1007,23 @@
     if (e.key === "Escape" && !askBox.hidden && (document.activeElement === askQ || askBox.contains(document.activeElement))) { toggleAsk(false); $("#ask-side").focus(); return; }
     if (e.key === "Escape") {
       if (!menu.hidden) { toggleMenu(false); meBtn.focus(); }
+      else if (!remTray.hidden) { toggleRem(false); remBtn.focus(); }
       else if (isNarrow() && $("#app").dataset.view === "detail" && !typing) goBack();
     }
   });
   setInterval(() => { if (!$("#app").hidden) $$("#list time.row-time").forEach((t) => { const it = S.items.find((x) => x.id === +t.closest(".row").dataset.id); if (it) t.textContent = ago(it.created); }); }, 60000);
+
+  // ── a click outside a popup closes it (settings, Ask jdot). A ringing alarm and the required update stay until answered. ──
+  for (const d of [$("#accounts")]) {
+    let downOutside = false;
+    const outside = (e) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+    d.addEventListener("pointerdown", (e) => { downOutside = outside(e); });
+    d.addEventListener("click", (e) => { if (downOutside && outside(e)) d.close(); downOutside = false; });
+  }
+  document.addEventListener("pointerdown", (e) => {
+    if (askBox.hidden || askBox.contains(e.target) || e.target.closest("#ask-side, .toast, dialog, .update-screen")) return;
+    toggleAsk(false);
+  });
 
   applyTheme();
   boot();

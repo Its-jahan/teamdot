@@ -97,31 +97,42 @@ class Claude extends EventEmitter {
   // One summary through the person's own Claude Code. It only reads and answers: the messages come from other
   // people, so Claude Code runs with every tool removed, no MCP servers, no hooks/skills/plugins/CLAUDE.md
   // (no user or project settings are loaded), in a brand-new empty folder, one turn, nothing saved.
-  static args(system, model = "haiku") {
+  static args(system, model = "haiku", { stream } = {}) {
     return ["-p", "--model", model, "--system-prompt", system,
       "--tools", "", "--disallowedTools", "*",            // no built-in tools at all
       "--strict-mcp-config",                               // ignore every configured MCP server
       "--setting-sources", "project",                      // skip ~/.claude settings (hooks, permissions); the empty folder has none
       "--disable-slash-commands", "--no-chrome", "--permission-mode", "dontAsk",
-      "--max-turns", "1", "--no-session-persistence", "--output-format", "json"];
+      "--max-turns", "1", "--no-session-persistence",
+      // pictures (a crop of the design a Figma comment is pinned on) go in as image blocks of one stream-json message
+      ...(stream ? ["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"] : ["--output-format", "json"])];
   }
 
-  async ask(system, user, { model } = {}) {
+  // images: [{ media_type: "image/png", data: <base64> }]. If Claude Code refuses the picture, it answers from the text alone.
+  async ask(system, user, { model, images } = {}) {
     const bin = this.findBin();
     if (!bin) return { error: "missing" };
+    const stream = !!(images && images.length);
+    const input = stream
+      ? JSON.stringify({ type: "user", message: { role: "user", content: [
+        ...images.map((im) => ({ type: "image", source: { type: "base64", media_type: im.media_type, data: im.data } })),
+        { type: "text", text: user }] }, parent_tool_use_id: null, session_id: "" }) + "\n"
+      : user;
     fs.mkdirSync(this.workDir, { recursive: true });
     const cwd = fs.mkdtempSync(path.join(this.workDir, "run-"));
     let r;
-    try { r = await runOut(bin, Claude.args(system, model), { input: user, timeout: 120000, cwd }); }
+    try { r = await runOut(bin, Claude.args(system, model, { stream }), { input, timeout: 120000, cwd }); }
     finally { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {} }
-    let j = null; try { j = JSON.parse(r.stdout.trim().split("\n").filter((l) => l.trim().startsWith("{")).pop()); } catch {}
+    const objs = r.stdout.trim().split("\n").filter((l) => l.trim().startsWith("{")).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+    const j = objs.reverse().find((o) => o.type === "result") || objs[0] || null;
     const text = `${j?.result || ""} ${r.stderr}`.toLowerCase();
     if (!j || j.is_error || r.code !== 0) {
       if (/log ?in|not logged|unauthori|invalid api key|authenticat|expired/.test(text)) return { error: "auth" };
       if (/limit|quota|usage|429|credit/.test(text)) return { error: "limit" };
+      if (stream) return this.ask(system, user, { model });
       return { error: "failed", detail: (j?.result || r.stderr || "").slice(0, 200) };
     }
-    return { text: String(j.result || "") };
+    return { text: String(j.result || ""), saw_images: stream };
   }
 }
 

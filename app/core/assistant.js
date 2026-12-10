@@ -43,8 +43,8 @@ function snapshot(store, { notes, prefs, muted }) {
   lines.push(`Now: ${offsetISO(now, tz)} (${tz})`);
   lines.push("", "Conversations (newest first):");
   for (const { key, all, row } of convs) {
-    lines.push(`[[c${row.id}]] ${row.source} · ${row.is_group ? `group "${row.place}"` : `with ${row.sender}${row.place && row.place !== row.sender ? ` (${row.place})` : ""}`} · ${row.status}${muted.has(key) ? " · muted" : ""} · priority ${row.priority} · ${row.total} message(s) · last ${offsetISO(row.created, tz)}`);
-    if (row.summary) lines.push(`  summary: ${row.summary}`);
+    lines.push(`[[c${row.id}]] ${row.source} · ${row.is_group ? `group "${row.place}"` : `with ${row.sender}${row.place && row.place !== row.sender ? ` (${row.place})` : ""}`} · ${row.status}${muted.has(Store.chatKey(all[0])) ? " · muted" : ""} · priority ${row.priority} · ${row.total} message(s) · last ${offsetISO(row.created, tz)}${row.is_group ? (row.for_me ? " · aimed at the user" : " · not aimed at the user") : ""}`);
+    if (row.summary) lines.push(`  summary: ${row.headline ? row.headline + " — " : ""}${row.summary}${row.points.length ? " | " + row.points.join(" | ") : ""}${row.tasks?.length ? ` | Plane tasks: ${row.tasks.join(", ")}` : ""}`);
     for (const m of all.slice(-3)) lines.push(`  ${m.sender}: ${String(m.subject ? m.subject + " — " : "") + String(m.body).replace(/\s+/g, " ").slice(0, 280)}`);
   }
   const reqs = store.requests().filter((r) => r.status === "open");

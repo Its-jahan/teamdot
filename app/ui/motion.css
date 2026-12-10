@@ -126,9 +126,33 @@ dialog#alarm[open] { animation: halo 1.4s var(--ease-out) infinite; }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 ::view-transition-new(root) { z-index: 2; }
 
+/* ── summaries: chats being summarized "think"; a fresh summary settles in line by line ── */
+@keyframes think { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+@keyframes pin-pulse { 0% { box-shadow: 0 0 0 2px #fff, 0 0 0 5px #ff3b30cc, 0 0 0 5px #ff3b3066; } 100% { box-shadow: 0 0 0 2px #fff, 0 0 0 5px #ff3b30cc, 0 0 0 22px #ff3b3000; } }
+.sum-dots i { animation: think 1.2s var(--ease-io) infinite; }
+.sum-dots i:nth-child(2) { animation-delay: .15s; }
+.sum-dots i:nth-child(3) { animation-delay: .3s; }
+.summarizing:not([hidden]) { animation: pop var(--d3) var(--ease-spring) both; }
+#detail.enter .sum-headline { animation: rise var(--d4) var(--ease-out) 80ms both; }
+#detail.enter .sum-text { animation: rise var(--d4) var(--ease-out) 140ms both; }
+#detail.enter .sum-points li { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(200ms + var(--j, 0) * 45ms); }
+#detail.enter .sum-points li:nth-child(2) { --j: 1; } #detail.enter .sum-points li:nth-child(3) { --j: 2; }
+#detail.enter .sum-points li:nth-child(4) { --j: 3; } #detail.enter .sum-points li:nth-child(5) { --j: 4; } #detail.enter .sum-points li:nth-child(6) { --j: 5; }
+#detail.enter .sum-foot .face { animation: pop var(--d3) var(--ease-spring) both; animation-delay: 300ms; }
+#detail.enter .why-chip { animation: pop var(--d3) var(--ease-spring) 120ms both; }
+.shot-pin { animation: pin-pulse 1.6s var(--ease-out) infinite; }
+#detail.enter .shot-frame img { animation: fade var(--d4) var(--ease-out) both; }
+.shot-frame img { transition: transform var(--d4) var(--ease-out); }
+.shot-link:hover .shot-frame img { transform: scale(1.015); }
+.sum-card.is-updating { position: relative; overflow: hidden; }
+.sum-card.is-updating::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--warn), transparent); background-size: 200% 100%; animation: shimmer 1.6s linear infinite; }
+
 /* ── people who prefer less motion get none of the above ── */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important;
     transition-duration: 1ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
   dialog#alarm[open] { animation: none; }
+  .sum-dots i { opacity: .7; }
+  .shot-pin { box-shadow: 0 0 0 2px #fff, 0 0 0 5px #ff3b30cc; }
 }

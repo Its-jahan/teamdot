@@ -499,3 +499,83 @@ button.conn:hover { color: var(--fg); }
 .done-card > summary { cursor: pointer; list-style: none; }
 .done-card > summary::-webkit-details-marker { display: none; }
 .done-card[open] > summary { margin-bottom: var(--space-8); }
+
+/* ── Conversation cards and the summary (2.8): one card per chat per day, read the summary, not the messages ── */
+.row-headline { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px;
+  color: var(--fg); font-size: var(--fs-14); line-height: 1.4; letter-spacing: -.005em; }
+.row:not(.unread) .row-headline { color: var(--fg-2); }
+.row-headline + .row-summary { -webkit-line-clamp: 1; }
+.faces { display: inline-flex; align-items: center; padding-inline-start: 4px; }
+.face { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; margin-inline-start: -5px;
+  background: var(--accent-bg); color: var(--accent-text); font-size: 10px; font-weight: 600; box-shadow: 0 0 0 2px var(--bg); }
+.face.more { background: var(--surface-active); color: var(--muted); font-size: 9.5px; }
+.sum-foot .face { width: 26px; height: 26px; font-size: 11.5px; margin-inline-start: -6px; }
+.chip.why-chip { background: var(--accent-bg); color: var(--accent-text); }
+.chip.why-chip .icon { width: 12px; height: 12px; }
+.chip.why-chip.not-me { background: var(--surface); color: var(--muted); }
+.chip.updating-chip { color: var(--warn); background: var(--warn-bg); }
+.sum-dots { display: inline-flex; gap: 3px; align-items: center; }
+.sum-dots i { width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .35; }
+.summarizing { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--space-8); font-size: var(--fs-12); color: var(--warn);
+  background: var(--warn-bg); padding: 0 10px; line-height: 22px; border-radius: var(--radius-pill); white-space: nowrap; }
+
+.sum-card { padding: var(--space-24); background: radial-gradient(120% 140% at 0% 0%, var(--accent-bg), transparent 55%), var(--surface); border-color: var(--line-strong); }
+.sum-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); margin-bottom: var(--space-12); }
+.sum-top .card-label { margin: 0; color: var(--accent-text); }
+.sum-headline { margin: 0; font: 400 22px/1.3 var(--font-heading); letter-spacing: -.015em; color: var(--fg); text-wrap: balance; }
+.sum-text { margin: var(--space-8) 0 0; color: var(--fg-2); font-size: 15px; line-height: 1.6; max-width: 62ch; }
+.sum-points { list-style: none; margin: var(--space-16) 0 0; padding: var(--space-16) 0 0; border-top: 1px solid var(--line); display: grid; gap: var(--space-10); }
+.sum-points li { position: relative; padding-inline-start: 18px; font-size: var(--fs-14); line-height: 1.55; color: var(--fg-2); max-width: 66ch; }
+.sum-points li::before { content: ""; position: absolute; inset-inline-start: 2px; top: .62em; width: 6px; height: 6px; border-radius: 2px; background: var(--accent); opacity: .7; transform: rotate(45deg); }
+.sum-updating { display: flex; align-items: center; gap: var(--space-8); margin: var(--space-16) 0 0; font-size: var(--fs-12); color: var(--warn); }
+.sum-foot { display: flex; align-items: center; gap: var(--space-12); margin-top: var(--space-20); color: var(--muted); font-size: var(--fs-12); }
+.sum-card.empty-sum { background: var(--surface); }
+
+.shot-card .card-label .icon { color: var(--warn); }
+.shot-link { display: block; border-radius: var(--radius-12); }
+.shot-frame { position: relative; border-radius: var(--radius-12); overflow: hidden; border: 1px solid var(--line-strong); background: #0000001f; line-height: 0; }
+.shot-frame img { display: block; width: 100%; height: auto; max-height: 420px; object-fit: contain; }
+.shot-pin { position: absolute; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 5px #ff3b30cc; }
+.shot-target { margin: var(--space-12) 0 0; font-size: 15px; line-height: 1.55; color: var(--fg); }
+.shot-link:hover .shot-frame { border-color: var(--accent); }
+
+.names-row { margin-top: var(--space-16); display: grid; gap: var(--space-6); }
+.names-row label { font-weight: 500; font-size: var(--fs-13); }
+.names-row .acc-desc { margin: 0; }
+
+/* ── language (2.8) ── */
+.lang-grid { display: grid; gap: var(--space-12); margin-top: var(--space-8); }
+.lang-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--line); border-radius: var(--radius-16); background: var(--surface); }
+.lang-row strong { font-weight: 500; font-size: var(--fs-14); }
+.lang-row .acc-desc { margin: 2px 0 0; }
+.lang-row .seg { height: auto; padding: 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-pill); flex: none; }
+.lang-row .seg-btn.wide { font-family: var(--font-text); }
+/* right to left (Persian app) */
+:root[dir="rtl"] body { font-family: "Vazirmatn", var(--font-text); }
+:root[dir="rtl"] .card-label, :root[dir="rtl"] .chip { letter-spacing: 0; }
+:root[dir="rtl"] .back .icon, :root[dir="rtl"] .icon-flip { transform: scaleX(-1); }
+:root[dir="rtl"] .sum-headline { letter-spacing: 0; }
+
+/* reminders tray under the bell */
+.rem-wrap { position: relative; }
+.rem-tray { width: 380px; max-height: min(520px, calc(100vh - 120px)); overflow-y: auto; padding: var(--space-12); }
+.rem-tray .rem-list { margin-top: var(--space-4); }
+.rem-tray .rem { padding: var(--space-10) var(--space-12); }
+/* Persian app: everything lines up on the right, English text too */
+:root[dir="rtl"] [dir="auto"], :root[dir="rtl"] .row, :root[dir="rtl"] .card, :root[dir="rtl"] .menu, :root[dir="rtl"] dialog, :root[dir="rtl"] .toast,
+:root[dir="rtl"] .input, :root[dir="rtl"] textarea, :root[dir="rtl"] .ask, :root[dir="rtl"] .bubble { text-align: right; }
+:root[dir="rtl"] .bubble.me { text-align: right; }
+:root[dir="rtl"] .menu { right: auto; left: 0; }
+:root[dir="rtl"] .ask { right: auto; left: 12px; }
+/* Plane tasks named in a chat */
+.sum-tasks { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-16); }
+.task-chip { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border-radius: var(--radius-pill); text-decoration: none;
+  background: var(--good-bg); color: var(--good); font: 600 var(--fs-12)/1 var(--font-text); letter-spacing: .02em; }
+.task-chip .icon { width: 13px; height: 13px; }
+a.task-chip:hover { box-shadow: inset 0 0 0 1px var(--good); }
+.task-link { color: var(--good); font-weight: 600; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+.chip.task-chip { height: auto; line-height: 20px; padding: 0 10px; font-size: 11.5px; }
+:root[dir="rtl"] [dir="auto"] { direction: rtl; unicode-bidi: plaintext; }
+:root[dir="rtl"] .row.unread .row-sender::before { margin-inline: 6px; }

@@ -46,6 +46,10 @@ class Store {
       summary: f.summary || "", priority: f.priority || "pending", category: f.category || "",
       status: f.resolved ? "done" : "open", read: f.resolved ? 1 : 0, notes: [],
       comment_id: f.comment_id || "", resolved: !!f.resolved,
+      // is it aimed at this person: a direct chat, or a group message that names, @mentions or replies to them
+      for_me: !!f.for_me, why_me: f.why_me || "", reply_to: f.reply_to || "", tasks: f.tasks || [],
+      // Figma: render of the frame the comment is pinned on (cropped around the pin once downloaded → shot)
+      image_url: f.image_url || "", pin: f.pin || null, image_scale: f.image_scale || 1, node_id: f.node_id || "", shot: null,
     };
     this.d.items.push(it);
     if (it.tempo_id) this.byTempo.set(it.tempo_id, it);
@@ -72,8 +76,12 @@ class Store {
   item(id) { return this.d.items.find((i) => i.id === Number(id)) || null; }
   update(id, f) { const it = this.item(id); if (it) { Object.assign(it, f, { updated: Date.now() / 1000 }); this.save(); } return it; }
 
-  // One conversation = one chat (or Figma file / Plane task). Tempo's chat id when there is one.
-  static convKey(it) { return it.conv ? `${it.source}:${it.conv}` : `${it.source}:${it.place || ""}:${it.is_group ? "" : it.sender}`; }
+  // A chat (Tempo's chat id when there is one) across all days: used for mute and for open requests.
+  static chatKey(it) { return it.conv ? `${it.source}:${it.conv}` : `${it.source}:${it.place || ""}:${it.is_group ? "" : it.sender}`; }
+  // the person's local calendar day of a message
+  static day(ts) { const d = new Date(ts * 1000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+  // One conversation = one chat on one day (one card, one summary). A Figma comment thread stays one conversation.
+  static convKey(it) { const k = Store.chatKey(it); return it.source === "figma" ? k : `${k}@${Store.day(it.created)}`; }
   convItems(key) { return this.d.items.filter((i) => Store.convKey(i) === key).sort((a, b) => a.created - b.created); }
   groups() {
     const m = new Map();
@@ -81,33 +89,43 @@ class Store {
     for (const list of m.values()) list.sort((a, b) => a.created - b.created);
     return m;
   }
-  // the conversation's current state, shown as ONE card: latest message, its summary, how many messages
+  // the conversation's current state, shown as ONE card: its summary, who took part, when, how many messages.
+  // ready: it has been summarised (or there is no AI). Until then the card isn't shown at all.
   static convRow(key, all) {
     const open = all.filter((i) => i.status === "open");
     const latest = all[all.length - 1];
     const known = [...all].reverse().find((i) => ["high", "normal", "low"].includes(i.priority));
-    const pend = all.some((i) => i.status === "open" && i.priority === "pending");
-    const summarised = [...all].reverse().find((i) => i.summary);
+    const ready = all.some((i) => i.priority !== "pending");
+    const s = [...all].reverse().find((i) => i.summary);
+    const direct = !latest.is_group || latest.source === "figma";
+    const hit = all.find((i) => i.why_me && i.why_me !== "direct");
+    const people = [...new Set(all.map((i) => i.sender).filter((x) => x && x !== "Unknown"))];
     return {
       ...Store.row(latest), conv: key, status: open.length ? "open" : "done",
-      priority: pend && (!known || known.created < latest.created) ? "pending" : known ? known.priority : latest.priority,
-      summary: summarised ? summarised.summary : "",
+      ready, updating: ready && all.some((i) => i.priority === "pending"),
+      priority: known ? known.priority : ready ? (all.find((i) => i.priority !== "pending") || latest).priority : "pending",
+      summary: s ? s.summary : "", headline: s?.headline || "", points: s?.points || [],
+      for_me: direct || !!hit || !!s?.ai_for_me,
+      why: direct ? "" : hit ? (hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
+      people, first: all[0].created, day: Store.day(latest.created),
+      tasks: [...new Set([...(s?.tasks || []), ...all.flatMap((i) => i.tasks || [])])].slice(0, 8),
       count: open.length || all.length, total: all.length,
       unread: open.filter((i) => !i.read).length, read: open.some((i) => !i.read) ? 0 : 1,
     };
   }
+  rows() { const muted = this.mutedSet(); return [...this.groups()].map(([k, all]) => ({ ...Store.convRow(k, all), muted: muted.has(Store.chatKey(all[0])) })); }
   list(view, q) {
     q = String(q || "").trim().toLowerCase();
-    let rows = [];
-    const muted = this.mutedSet();
-    for (const [key, all] of this.groups()) {
-      if (q && !all.some((i) => [i.sender, i.place, i.subject, i.body, i.summary].some((s) => String(s || "").toLowerCase().includes(q)))) continue;
-      const r = { ...Store.convRow(key, all), muted: muted.has(key) };
-      if (view === "open" && r.status !== "open") continue;
-      if (view === "urgent" && !(r.status === "open" && r.priority === "high")) continue;
-      if (view === "direct" && !(r.status === "open" && !r.is_group)) continue;
-      if (view === "done" && r.status !== "done") continue;
-      if (view === "comments" && !(r.status === "open" && r.source === "figma")) continue;
+    const rows = [];
+    for (const r of this.rows()) {
+      if (!r.ready) continue; // still waiting for its summary
+      if (q && ![r.sender, r.place, r.subject, r.body, r.summary, r.headline, ...r.points, ...r.people].some((s) => String(s || "").toLowerCase().includes(q))) continue;
+      const open = r.status === "open";
+      if (view === "open" && !(open && r.for_me)) continue;
+      if (view === "urgent" && !(open && r.for_me && r.priority === "high")) continue;
+      if (view === "direct" && !(open && !r.is_group)) continue;
+      if (view === "done" && open) continue;
+      if (view === "comments" && !(open && r.source === "figma")) continue;
       rows.push(r);
     }
     return rows.sort((a, b) => b.created - a.created).slice(0, 300);
@@ -117,13 +135,15 @@ class Store {
     return { ...rest, body: String(i.body).slice(0, 400) };
   }
   counts() {
-    const rows = [...this.groups()].map(([k, all]) => Store.convRow(k, all)).filter((r) => r.status === "open");
+    const every = [...this.groups()].map(([k, all]) => Store.convRow(k, all));
+    const rows = every.filter((r) => r.ready && r.status === "open"), mine = rows.filter((r) => r.for_me);
     return {
-      open: rows.length,
-      urgent: rows.filter((r) => r.priority === "high").length,
+      open: mine.length,
+      urgent: mine.filter((r) => r.priority === "high").length,
       direct: rows.filter((r) => !r.is_group).length,
-      unread: rows.filter((r) => r.unread && r.priority !== "low").length,
+      unread: mine.filter((r) => r.unread && r.priority !== "low").length,
       comments: rows.filter((r) => r.source === "figma").length,
+      summarizing: every.filter((r) => !r.ready).length,
       people: new Set(this.requests().filter((r) => r.status === "open").map((r) => r.person)).size,
     };
   }
@@ -133,7 +153,9 @@ class Store {
     const key = Store.convKey(it), all = this.convItems(key);
     const ids = new Set(all.map((i) => i.id));
     return {
-      ...Store.convRow(key, all), id: all[all.length - 1].id, muted: this.mutedSet().has(key),
+      ...Store.convRow(key, all), id: all[all.length - 1].id, muted: this.mutedSet().has(Store.chatKey(it)),
+      requests: this.requests().filter((r) => r.status === "open" && ids.has(r.item_id)).sort((a, b) => a.created - b.created),
+      shot: (() => { const i = all.find((x) => x.shot); return i ? { id: i.id, ...i.shot } : null; })(),
       messages: all.slice(-100).map((i) => ({ id: i.id, sender: i.sender, subject: i.subject, body: i.body, created: i.created, url: i.url, status: i.status })),
       notes: all.flatMap((i) => i.notes || []).sort((a, b) => a.created - b.created),
       reminders: this.d.reminders.filter((r) => ids.has(r.item_id) && (r.status === "scheduled" || r.status === "fired")).sort((a, b) => a.due - b.due),
@@ -143,7 +165,7 @@ class Store {
     const it = this.item(id); if (!it) return;
     const key = Store.convKey(it);
     for (const i of this.convItems(key)) Object.assign(i, patch, { updated: Date.now() / 1000 });
-    if (patch.status === "done") this.closeRequests((r) => r.conv === key);
+    if (patch.status === "done") { const ids = new Set(this.convItems(key).map((i) => i.id)); this.closeRequests((r) => ids.has(r.item_id)); }
     this.save();
   }
 
@@ -187,10 +209,10 @@ class Store {
   addNote(text) { const n = { id: (this.get("noteSeq", 0) + 1), text: String(text).trim().slice(0, 300), created: Date.now() / 1000 }; this.set("noteSeq", n.id); this.set("notes", [...this.notes(), n].slice(-100)); return n; }
   deleteNote(id) { this.set("notes", this.notes().filter((n) => n.id !== Number(id))); }
   mutedSet() { return new Set(this.get("muted", [])); }
-  isMuted(it) { return !!it && this.mutedSet().has(Store.convKey(it)); }
+  isMuted(it) { return !!it && this.mutedSet().has(Store.chatKey(it)); }
   setMuted(id, on) {
     const it = this.item(id); if (!it) return;
-    const m = this.mutedSet(), k = Store.convKey(it);
+    const m = this.mutedSet(), k = Store.chatKey(it);
     on ? m.add(k) : m.delete(k);
     this.set("muted", [...m]);
   }
@@ -215,7 +237,7 @@ class Store {
   due(now) { return this.d.reminders.filter((r) => r.status === "scheduled" && r.fire_at <= now); }
 
   // signing out or into a different Tempo account must never show the previous person's data
-  wipe() { this.d = EMPTY(); this.byTempo = new Map(); this.save(true); }
+  wipe() { this.d = EMPTY(); this.byTempo = new Map(); this.save(true); this.onWipe?.(); }
 }
 
 module.exports = { Store };

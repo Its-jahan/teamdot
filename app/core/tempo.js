@@ -31,6 +31,12 @@ function toEpoch(v) {
   return Number.isFinite(t) ? t / 1000 : Date.now() / 1000;
 }
 
+function pinOf(v) {
+  if (!v || typeof v !== "object") return null;
+  const x = Number(v.x), y = Number(v.y);
+  return Number.isFinite(x) && Number.isFinite(y) && x >= 0 && y >= 0 ? { x, y } : null;
+}
+
 // Tempo's exact event shape isn't fixed yet, so accept the common spellings and keep the raw text.
 function normalizeEvent(e) {
   if (!e || typeof e !== "object") return null;
@@ -60,6 +66,16 @@ function normalizeEvent(e) {
     url: String(pickS(e.url, e.link, e.permalink)),
     created: toEpoch(pick(e.created_at, e.date, e.timestamp, e.ts, e.time)),
     outgoing: !!pick(e.outgoing, e.from_me, e.is_own, false),
+    // group messages aimed at this person: a reply to one of their messages, or an @mention
+    reply_to_me: !!pick(e.reply_to_me, e.reply_to?.outgoing, e.reply_to?.from_me, e.reply_to?.is_me, false),
+    reply_to: str(pick(e.reply_to?.sender, e.reply_to?.from, "")),
+    mentions_me: !!pick(e.mentions_me, e.mentioned, e.is_mention, false),
+    mentions: (Array.isArray(e.mentions) ? e.mentions : []).map((m) => str(m)).filter(Boolean).slice(0, 20),
+    // Figma: a render of the frame the comment is pinned on, and where the pin sits on it (pixels at scale 1)
+    image_url: String(pickS(e.image_url, e.image?.url, e.figma?.image_url, e.comment?.image_url)),
+    pin: pinOf(pick(e.node_offset, e.client_meta?.node_offset, e.comment?.client_meta?.node_offset, e.figma?.node_offset, e.pin, null)),
+    image_scale: Number(pick(e.image_scale, e.figma?.image_scale, 1)) || 1,
+    node_id: String(pickS(e.node_id, e.client_meta?.node_id, e.comment?.client_meta?.node_id, e.figma?.node_id)),
     // if Tempo already summarised / prioritised it, use that instead of calling our own AI
     summary: str(pick(e.summary, "")),
     priority: ["high", "normal", "low"].includes(String(e.priority).toLowerCase()) ? String(e.priority).toLowerCase() : "",

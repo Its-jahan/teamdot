@@ -63,14 +63,14 @@ async function launch() {
     await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 777, type: "private", title: "Mahsa" }, sender: { name: "Mahsa" }, text } });
     await sleep(400);
   }
-  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Mahsa") && t.includes("3 messages")).length === 1), "three messages arrive as one conversation card");
+  ok(!(await rows(win)).some((t) => t.includes("Mahsa")) && (await until(() => win.isVisible("#summarizing"))), "while Mahsa is still writing, there's no card yet, just 'Summarizing'");
   ok(await until(async () => (await rows(win)).filter((t) => t.includes("Claude: Mahsa (3 msg)")).length === 1, 15000), "after it goes quiet, one summary covers all three");
   const callsAfter = fs.readFileSync(path.join(FC, "calls.log"), "utf8").split("\n").filter((l) => l.includes('"-p"')).length;
   ok(callsAfter - callsBefore === 1, "only one Claude call for the conversation", `${callsAfter - callsBefore} calls`);
   const lastPrompt = fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).pop().input;
   ok(lastPrompt.includes("<messages>") && lastPrompt.includes("rm -rf"), "other people's text is passed only as data inside <messages>");
   await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 777, type: "private", title: "Mahsa" }, sender: { name: "Mahsa" }, text: "and the logo" } });
-  ok(await until(async () => fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).pop().input.includes("Earlier summary of this conversation"), 15000), "the next round only sends new messages plus the earlier summary");
+  ok(await until(async () => fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).pop().input.includes("Earlier summary of today's conversation"), 15000), "the next round only sends new messages plus the earlier summary");
 
   console.log("Restart keeps Claude on");
   await app.close(); ({ app, win } = await launch()); await until(() => win.isVisible("#app"));
