@@ -7,7 +7,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, execFile } = require("child_process");
 
-const ASSETS = { "darwin-arm64": "teamdot-mac-arm64.zip", "darwin-x64": "teamdot-mac-x64.zip", "win32-x64": "teamdot-windows-x64.zip", "win32-arm64": "teamdot-windows-x64.zip" };
+const ASSETS = { "darwin-arm64": "jdot-mac-arm64.zip", "darwin-x64": "jdot-mac-x64.zip", "win32-x64": "jdot-windows-x64.zip", "win32-arm64": "jdot-windows-x64.zip" };
 
 function cmpVersion(a, b) {
   const pa = String(a).replace(/^v/, "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
@@ -34,7 +34,7 @@ class Updater extends EventEmitter {
     if (!this.repo || this.busy || this.state.status === "downloading" || this.state.status === "installing") return this.state;
     try {
       const r = await this.fetch(`${this.api}/repos/${this.repo}/releases/latest`, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": `teamdot/${this.version}` }, signal: AbortSignal.timeout(20000),
+        headers: { Accept: "application/vnd.github+json", "User-Agent": `jdot/${this.version}` }, signal: AbortSignal.timeout(20000),
       });
       if (r.status === 404) { this.set({ checked_at: Date.now() / 1000, error: "" }); return this.state; } // no release yet, or the repo isn't public
       if (!r.ok) throw new Error(`GitHub answered HTTP ${r.status}`);
@@ -75,7 +75,7 @@ class Updater extends EventEmitter {
 
   async _download(url, file, size) {
     this.set({ status: "downloading", progress: 0, error: "" });
-    const r = await this.fetch(url, { headers: { "User-Agent": `teamdot/${this.version}`, Accept: "application/octet-stream" }, signal: AbortSignal.timeout(15 * 60 * 1000) });
+    const r = await this.fetch(url, { headers: { "User-Agent": `jdot/${this.version}`, Accept: "application/octet-stream" }, signal: AbortSignal.timeout(15 * 60 * 1000) });
     if (!r.ok || !r.body) throw new Error(`Download failed (HTTP ${r.status}).`);
     const total = Number(r.headers.get("content-length")) || size || 0;
     const ws = fs.createWriteStream(file);
@@ -99,26 +99,28 @@ class Updater extends EventEmitter {
   targets(out) {
     if (this.platform === "darwin") {
       const m = this.execPath.match(/^(.*?\.app)\/Contents\/MacOS\//);
-      if (!m) throw new Error("Can't find where teamdot is installed.");
+      if (!m) throw new Error("Can't find where jdot is installed.");
       const app = fs.readdirSync(out).find((n) => n.endsWith(".app"));
-      if (!app) throw new Error("The update doesn't contain teamdot.app.");
-      return { from: path.join(out, app), to: m[1] };
+      if (!app) throw new Error("The update doesn't contain jdot.app.");
+      // the new app keeps its own name (teamdot.app → jdot.app) in the same folder
+      return { from: path.join(out, app), to: m[1], dest: path.join(path.dirname(m[1]), app) };
     }
     const to = path.dirname(this.execPath);
-    if (!fs.existsSync(path.join(to, "resources", "app.asar"))) throw new Error("Can't find where teamdot is installed.");
+    if (!fs.existsSync(path.join(to, "resources", "app.asar"))) throw new Error("Can't find where jdot is installed.");
     const sub = fs.readdirSync(out).find((n) => fs.existsSync(path.join(out, n, "resources", "app.asar")));
     const from = sub ? path.join(out, sub) : out;
-    if (!fs.existsSync(path.join(from, "resources", "app.asar"))) throw new Error("The update doesn't contain teamdot.");
-    return { from, to };
+    if (!fs.existsSync(path.join(from, "resources", "app.asar"))) throw new Error("The update doesn't contain jdot.");
+    const exe = fs.existsSync(path.join(from, "jdot.exe")) ? "jdot.exe" : path.basename(this.execPath);
+    return { from, to, dest: to, exe };
   }
 
   _swapScript(out, dir) {
-    const { from, to } = this.targets(out);
+    const { from, to, dest, exe: exeName } = this.targets(out);
     try { fs.accessSync(path.dirname(to), fs.constants.W_OK); fs.accessSync(to, fs.constants.W_OK); }
-    catch { throw new Error(`teamdot can't replace itself in ${path.dirname(to)}. Move teamdot to a folder you can write to (on Mac: Applications) and open it again.`); }
+    catch { throw new Error(`jdot can't replace itself in ${path.dirname(to)}. Move jdot to a folder you can write to (on Mac: Applications) and open it again.`); }
     const pid = process.pid;
     if (this.platform === "win32") {
-      const exe = path.join(to, path.basename(this.execPath));
+      const exe = path.join(to, exeName || path.basename(this.execPath));
       const file = path.join(dir, "swap.cmd");
       fs.writeFileSync(file, [
         "@echo off",
@@ -136,11 +138,13 @@ class Updater extends EventEmitter {
     const file = path.join(dir, "swap.sh");
     fs.writeFileSync(file, [
       "#!/bin/sh",
-      `PID=${pid}; FROM=${q(from)}; TO=${q(to)}; DIR=${q(dir)}`,
+      `PID=${pid}; FROM=${q(from)}; TO=${q(to)}; DEST=${q(dest || to)}; DIR=${q(dir)}`,
       'while kill -0 "$PID" 2>/dev/null; do sleep 0.3; done',
       'rm -rf "$TO.old"',
       // only ever delete the old copy once the new one is in place; on any failure the old app stays and reopens
-      'if mv "$TO" "$TO.old"; then if mv "$FROM" "$TO"; then rm -rf "$TO.old"; else rm -rf "$TO"; mv "$TO.old" "$TO"; fi; fi',
+      'if [ "$DEST" != "$TO" ] && [ -e "$DEST" ]; then rm -rf "$DEST.old"; mv "$DEST" "$DEST.old"; fi',
+      'if mv "$TO" "$TO.old"; then if mv "$FROM" "$DEST"; then rm -rf "$TO.old" "$DEST.old"; else rm -rf "$DEST"; mv "$TO.old" "$TO"; fi; fi',
+      'TO="$DEST"',
       ...(this.platform === "darwin"
         ? ['xattr -cr "$TO" 2>/dev/null', 'codesign --force --deep -s - "$TO" 2>/dev/null', 'open "$TO"']
         : [`nohup "$TO/${path.basename(this.execPath)}"${process.argv.includes("--no-sandbox") ? " --no-sandbox" : ""} >/dev/null 2>&1 &`]),

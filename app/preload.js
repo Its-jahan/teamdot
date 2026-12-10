@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 let hidden = false;
 ipcRenderer.on("visibility", (_e, h) => { hidden = h; });
 
-contextBridge.exposeInMainWorld("teamdot", {
+contextBridge.exposeInMainWorld("jdot", {
   isDesktop: true,
   platform: process.platform,
   notify: (msg) => ipcRenderer.send("notify", {

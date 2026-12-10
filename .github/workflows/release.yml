@@ -1,12 +1,12 @@
-# Builds teamdot for Mac (Apple Silicon + Intel) and Windows and publishes a GitHub Release.
-# Every installed teamdot checks the latest release and makes its user update ("Update to new version").
+# Builds jdot for Mac (Apple Silicon + Intel) and Windows and publishes a GitHub Release.
+# Every installed jdot checks the latest release and makes its user update ("Update to new version").
 #
 # Release a new version: Actions → Release → Run workflow → enter the version (e.g. 2.4.0).
 #   or: gh workflow run release.yml -f version=2.4.0 -f notes="What changed"
 #   or push a tag: git tag v2.4.0 && git push origin v2.4.0
 #
 # The Mac apps are built and ad-hoc signed on a macOS machine with Apple's own codesign, so macOS doesn't
-# call them "damaged". On first open, people allow teamdot once in System Settings → Privacy & Security →
+# call them "damaged". On first open, people allow jdot once in System Settings → Privacy & Security →
 # Open Anyway (no Terminal). Without an Apple Developer ID that one step can't be skipped.
 name: Release
 
@@ -53,16 +53,18 @@ jobs:
         run: |
           tiffutil -cathidpicheck build/dmg-background.png build/dmg-background@2x.png -out build/dmg-background.tiff
           for arch in arm64 x64; do
-            APPDIR="dist/teamdot-darwin-$arch/teamdot.app"
+            APPDIR="dist/jdot-darwin-$arch/jdot.app"
             codesign --force --deep --sign - "$APPDIR"
             codesign --verify --deep --strict --verbose=2 "$APPDIR"
-            ditto -c -k --keepParent "$APPDIR" "teamdot-mac-$arch.zip"
-            dmgbuild -s build/dmg_settings.py -D app="$APPDIR" -D background=build/dmg-background.tiff "teamdot" "teamdot-mac-$arch.dmg"
-            hdiutil verify "teamdot-mac-$arch.dmg"
+            ditto -c -k --keepParent "$APPDIR" "jdot-mac-$arch.zip"
+            dmgbuild -s build/dmg_settings.py -D app="$APPDIR" -D background=build/dmg-background.tiff "jdot" "jdot-mac-$arch.dmg"
+            hdiutil verify "jdot-mac-$arch.dmg"
             # the app inside the DMG must still carry its signature
-            MNT=$(hdiutil attach -nobrowse -readonly "teamdot-mac-$arch.dmg" | tail -1 | awk -F'\t' '{print $NF}')
-            codesign --verify --deep --strict "$MNT/teamdot.app" && test -L "$MNT/Applications"
+            MNT=$(hdiutil attach -nobrowse -readonly "jdot-mac-$arch.dmg" | tail -1 | awk -F'\t' '{print $NF}')
+            codesign --verify --deep --strict "$MNT/jdot.app" && test -L "$MNT/Applications"
             hdiutil detach "$MNT"
+            # installs from before the rename (teamdot) look for the old file names: same app, old name
+            cp "jdot-mac-$arch.zip" "teamdot-mac-$arch.zip"
           done
           ls -la *.zip *.dmg
       - uses: actions/upload-artifact@v5
@@ -86,9 +88,12 @@ jobs:
       - name: Build
         run: node build/pack.js win32
       - name: Zip
-        run: mv dist/teamdot-win32-x64 dist/teamdot && (cd dist && zip -qr "$GITHUB_WORKSPACE/teamdot-windows-x64.zip" teamdot)
+        run: |
+          mv dist/jdot-win32-x64 dist/jdot && (cd dist && zip -qr "$GITHUB_WORKSPACE/jdot-windows-x64.zip" jdot)
+          # for installs from before the rename: old file name, plus a teamdot.exe so their updater can restart it
+          cp dist/jdot/jdot.exe dist/jdot/teamdot.exe && (cd dist && zip -qr "$GITHUB_WORKSPACE/teamdot-windows-x64.zip" jdot)
       - uses: actions/upload-artifact@v5
-        with: { name: windows, path: "teamdot-windows-x64.zip", if-no-files-found: error }
+        with: { name: windows, path: "*-windows-x64.zip", if-no-files-found: error }
 
   release:
     needs: [mac, windows]
@@ -101,7 +106,7 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: teamdot ${{ env.TAG }}
+          name: jdot ${{ env.TAG }}
           body: ${{ github.event.inputs.notes }}
           generate_release_notes: ${{ github.event.inputs.notes == '' }}
           target_commitish: ${{ vars.RELEASE_REPO && 'main' || github.sha }}

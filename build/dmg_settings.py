@@ -1,6 +1,6 @@
-# dmgbuild settings: the Mac installer window — teamdot.app on the left, an Applications shortcut on the right,
-# and a background that says "Drag teamdot into Applications". Used by .github/workflows/release.yml:
-#   dmgbuild -s build/dmg_settings.py -D app=dist/teamdot-darwin-arm64/teamdot.app "teamdot" teamdot-mac-arm64.dmg
+# dmgbuild settings: the Mac installer window — jdot.app on the left, an Applications shortcut on the right,
+# and a background that says "Drag jdot into Applications". Used by .github/workflows/release.yml:
+#   dmgbuild -s build/dmg_settings.py -D app=dist/jdot-darwin-arm64/jdot.app "jdot" jdot-mac-arm64.dmg
 import os.path
 
 app = defines.get("app")  # noqa: F821 (dmgbuild provides `defines`)

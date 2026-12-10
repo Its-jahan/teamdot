@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'">
-<title>teamdot</title>
+<title>jdot</title>
 <link rel="stylesheet" href="/static/app.css">
 <link rel="icon" href="/static/icon.png">
 </head>
@@ -22,15 +22,17 @@
   <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
   <symbol id="i-sun" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v2m0 14v2M3 12h2m14 0h2M5.6 5.6 7 7m10 10 1.4 1.4M5.6 18.4 7 17m10-10 1.4-1.4"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4m6 2h4M3 3l18 18"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 19V5m-6 6 6-6 6 6"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8L12 2Zm7 12 .9 2.1L22 17l-2.1.9L19 20l-.9-2.1L16 17l2.1-.9L19 14Z"/></symbol>
 </svg>
 
 <!-- sign in with Tempo -->
 <main id="login" class="login" hidden>
   <div class="login-card glass">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>teamdot</div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>jdot</div>
     <h1>Connect to Tempo</h1>
-    <p class="lead">teamdot shows only your own Telegram chats, Figma comments and Plane tasks that Tempo already reads for you. Sign in with the same Google account you use for Tempo.</p>
+    <p class="lead">jdot shows only your own Telegram chats, Figma comments and Plane tasks that Tempo already reads for you. Sign in with the same Google account you use for Tempo.</p>
     <button class="btn btn-primary" id="l-start" type="button">Sign in with Tempo</button>
     <p class="l-wait" id="l-wait" role="status" hidden>Finish signing in in your browser, then come back here. <button type="button" class="link" id="l-reopen">Open the sign-in page again</button></p>
     <p class="form-error" id="l-error" role="alert" hidden></p>
@@ -41,13 +43,13 @@
         <button class="btn" id="l-token-go" type="submit">Connect with token</button>
       </form>
     </details>
-    <p class="l-foot">Nothing goes through a teamdot server. Your messages are stored only on this computer.</p>
+    <p class="l-foot">Nothing goes through a jdot server. Your messages are stored only on this computer.</p>
   </div>
 </main>
 
 <!-- app -->
 <div id="app" class="app" data-view="list" hidden>
-  <nav class="side glass" aria-label="teamdot">
+  <nav class="side glass" aria-label="jdot">
     <div class="side-brand">
       <span class="brand-mark" aria-hidden="true"><span></span></span>
       <div><div class="side-title">Inbox</div><div class="side-sub">from your Tempo</div></div>
@@ -62,6 +64,7 @@
     </div>
     <div class="side-label">You</div>
     <div class="side-group">
+      <button type="button" class="tab" id="ask-side" title="Ask jdot (Ctrl/⌘ + J)" aria-controls="ask" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg><span class="tab-label">Ask jdot</span></button>
       <button type="button" class="tab" id="rem-side" title="Reminders"><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg><span class="tab-label">Reminders</span><span class="count" id="rem-side-count"></span></button>
       <button type="button" class="tab" id="open-accounts" title="Tempo &amp; AI settings"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg><span class="tab-label">Tempo &amp; AI</span></button>
     </div>
@@ -138,7 +141,7 @@
     <h2 id="acc-title">Tempo &amp; AI</h2>
     <button class="btn btn-ghost btn-s" value="close" aria-label="Close">✕</button>
   </form>
-  <p class="dialog-lead">teamdot runs only on this computer. It reads your events from Tempo with your own sign-in and keeps them here.</p>
+  <p class="dialog-lead">jdot runs only on this computer. It reads your events from Tempo with your own sign-in and keeps them here.</p>
   <section class="acc">
     <h3>Tempo</h3>
     <p class="acc-desc" id="acc-tempo-who"></p>
@@ -146,32 +149,48 @@
       <dt>Status</dt><dd id="acc-tempo-state"></dd>
       <dt>Last sync</dt><dd id="acc-tempo-sync"></dd>
       <dt>Server</dt><dd id="acc-tempo-base" dir="ltr"></dd>
-      <dt>teamdot</dt><dd><span id="acc-version"></span> <button type="button" class="link" id="acc-update">Check for updates</button></dd>
+      <dt>jdot</dt><dd><span id="acc-version"></span> <button type="button" class="link" id="acc-update">Check for updates</button></dd>
     </dl>
     <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button></div>
   </section>
   <section class="acc">
     <h3>AI summaries and reminders</h3>
-    <p class="acc-desc">teamdot summarises each message, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). Without AI you still get every message and notification.</p>
+    <p class="acc-desc">jdot summarises each conversation, marks what’s urgent and sets reminders for times people mention (“I’ll call you in an hour”). It uses only your own Claude, so team chats never go to another AI service. Without it you still get every message and notification.</p>
     <div class="ai-opt" id="ai-claude">
       <div class="ai-opt-head"><strong>Use my Claude subscription</strong><span class="chip team-chip" id="cl-chip">Recommended</span></div>
-      <p class="acc-desc">Runs Claude Code on this computer with your own Claude plan (Pro or higher). You sign in on Claude’s own page; teamdot never sees your Claude login.</p>
+      <p class="acc-desc">Runs Claude Code on this computer with your own Claude plan (Pro or higher). You sign in on Claude’s own page; jdot never sees your Claude login.</p>
       <p class="cl-status" id="cl-status" role="status" aria-live="polite"></p>
       <div class="acc-row"><button class="btn btn-s btn-primary" type="button" id="cl-go">Connect Claude</button><button class="btn btn-s btn-ghost" type="button" id="cl-cancel" hidden>Cancel</button></div>
     </div>
-    <details class="ai-key-box" id="ai-key-box"><summary>Or use an API key instead</summary>
-    <form id="ai-form" novalidate>
-      <div class="field"><label for="ai-key">DeepSeek API key</label><input class="input" id="ai-key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-…"><p class="field-hint" id="ai-hint"></p></div>
-      <details class="ai-adv"><summary>Use another provider</summary>
-        <div class="field"><label for="ai-base">API address (OpenAI-compatible)</label><input class="input" id="ai-base" dir="ltr" spellcheck="false"></div>
-        <div class="field"><label for="ai-model">Model</label><input class="input" id="ai-model" dir="ltr" spellcheck="false"></div>
-      </details>
-      <p class="form-error" id="ai-error" role="alert" hidden></p>
-      <div class="acc-row"><button class="btn btn-s btn-primary" type="submit" id="ai-save">Save</button><button class="btn btn-s btn-ghost" type="button" id="ai-remove" hidden>Remove key</button></div>
-    </form>
-    </details>
+      <div class="notes-box">
+      <h3>What jdot knows about your work</h3>
+      <p class="acc-desc">Notes Claude uses when it summarises and picks what’s urgent, like “Ale is my lead” or “DSG tasks come first”. You can also add them by telling Ask jdot.</p>
+      <ul class="notes-list" id="notes-list"></ul>
+      <form class="notes-add" id="notes-form" novalidate>
+        <input class="input" id="notes-text" dir="auto" maxlength="300" placeholder="Add a note…" aria-label="New note">
+        <button class="btn btn-s" type="submit">Add</button>
+      </form>
+      <label class="quiet-row" for="quiet-min">Summarise a chat after it’s quiet for <input class="input" id="quiet-min" type="number" min="1" max="30" step="1"> minutes</label>
+    </div>
   </section>
 </dialog>
+<!-- Ask jdot: chat with your own inbox through your own Claude -->
+<aside id="ask" class="ask glass" aria-labelledby="ask-title" hidden>
+  <div class="ask-head">
+    <div>
+      <h2 id="ask-title"><svg class="icon" aria-hidden="true"><use href="#i-spark"/></svg>Ask jdot</h2>
+      <p class="ask-sub">Answers from your inbox with your Claude. Nothing changes until you confirm it.</p>
+    </div>
+    <button class="btn btn-ghost btn-s" type="button" id="ask-clear" title="Clear this chat">Clear</button>
+    <button class="btn btn-ghost btn-s" type="button" id="ask-close" aria-label="Close">✕</button>
+  </div>
+  <div class="ask-log" id="ask-log" role="log" aria-live="polite"></div>
+  <form class="ask-form" id="ask-form" novalidate>
+    <textarea id="ask-q" rows="1" dir="auto" placeholder="Ask about your chats, or tell jdot what to do…" aria-label="Your question"></textarea>
+    <button class="btn btn-primary ask-send" id="ask-send" type="submit" aria-label="Send"><svg class="icon" aria-hidden="true"><use href="#i-send"/></svg></button>
+  </form>
+</aside>
+
 <dialog id="reminders" aria-labelledby="rem-title">
   <form method="dialog" class="dialog-head">
     <h2 id="rem-title">Upcoming reminders</h2>
@@ -193,7 +212,7 @@
 <!-- required update: blocks the app until it's installed -->
 <div class="update-screen" id="update" role="dialog" aria-modal="true" aria-labelledby="up-title" aria-describedby="up-lead" hidden>
   <div class="update-card glass">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>teamdot</div>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>jdot</div>
     <h1 id="up-title">Update to new version</h1>
     <p class="lead" id="up-lead"></p>
     <p class="up-ver" dir="ltr"><span id="up-from"></span><span aria-hidden="true">→</span><b id="up-to"></b></p>

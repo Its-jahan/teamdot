@@ -1,5 +1,5 @@
-// "Use my Claude subscription": teamdot runs the person's own, unmodified Claude Code (`claude -p`) on their
-// computer. teamdot never sees or stores Claude credentials — signing in happens in Claude Code's own flow
+// "Use my Claude subscription": jdot runs the person's own, unmodified Claude Code (`claude -p`) on their
+// computer. jdot never sees or stores Claude credentials — signing in happens in Claude Code's own flow
 // (`claude auth login`, which opens Anthropic's page in the browser).
 "use strict";
 const { EventEmitter } = require("events");
@@ -97,8 +97,8 @@ class Claude extends EventEmitter {
   // One summary through the person's own Claude Code. It only reads and answers: the messages come from other
   // people, so Claude Code runs with every tool removed, no MCP servers, no hooks/skills/plugins/CLAUDE.md
   // (no user or project settings are loaded), in a brand-new empty folder, one turn, nothing saved.
-  static args(system) {
-    return ["-p", "--model", "haiku", "--system-prompt", system,
+  static args(system, model = "haiku") {
+    return ["-p", "--model", model, "--system-prompt", system,
       "--tools", "", "--disallowedTools", "*",            // no built-in tools at all
       "--strict-mcp-config",                               // ignore every configured MCP server
       "--setting-sources", "project",                      // skip ~/.claude settings (hooks, permissions); the empty folder has none
@@ -106,13 +106,13 @@ class Claude extends EventEmitter {
       "--max-turns", "1", "--no-session-persistence", "--output-format", "json"];
   }
 
-  async ask(system, user) {
+  async ask(system, user, { model } = {}) {
     const bin = this.findBin();
     if (!bin) return { error: "missing" };
     fs.mkdirSync(this.workDir, { recursive: true });
     const cwd = fs.mkdtempSync(path.join(this.workDir, "run-"));
     let r;
-    try { r = await runOut(bin, Claude.args(system), { input: user, timeout: 120000, cwd }); }
+    try { r = await runOut(bin, Claude.args(system, model), { input: user, timeout: 120000, cwd }); }
     finally { try { fs.rmSync(cwd, { recursive: true, force: true }); } catch {} }
     let j = null; try { j = JSON.parse(r.stdout.trim().split("\n").filter((l) => l.trim().startsWith("{")).pop()); } catch {}
     const text = `${j?.result || ""} ${r.stderr}`.toLowerCase();
@@ -130,12 +130,12 @@ function defaultOpenTerminal(bin, args) {
   const cmdline = [bin, ...args].map((a) => (IS_WIN ? `'${String(a).replace(/'/g, "''")}'` : `'${String(a).replace(/'/g, `'\\''`)}'`)).join(" ");
   if (process.platform === "darwin") {
     // a .command file opens in Terminal without asking for permission to control other apps
-    const file = path.join(os.tmpdir(), `teamdot-claude-login-${process.pid}.command`);
-    fs.writeFileSync(file, `#!/bin/bash\nclear\necho "Sign in to Claude for teamdot. Finish in the browser window that opens."\necho\n${cmdline}\necho\necho "Done. You can close this window and go back to teamdot."\nrm -f "$0"\n`, { mode: 0o755 });
+    const file = path.join(os.tmpdir(), `jdot-claude-login-${process.pid}.command`);
+    fs.writeFileSync(file, `#!/bin/bash\nclear\necho "Sign in to Claude for jdot. Finish in the browser window that opens."\necho\n${cmdline}\necho\necho "Done. You can close this window and go back to jdot."\nrm -f "$0"\n`, { mode: 0o755 });
     return new Promise((res, rej) => execFile("/usr/bin/open", ["-a", "Terminal", file], (e) => (e ? rej(new Error("Couldn’t open Terminal.")) : res())));
   }
   if (IS_WIN) {
-    const ps = `Write-Host 'Sign in to Claude for teamdot - finish in the browser window that opens.'; & ${cmdline}; Write-Host ''; Write-Host 'Done. You can close this window and go back to teamdot.'`;
+    const ps = `Write-Host 'Sign in to Claude for jdot - finish in the browser window that opens.'; & ${cmdline}; Write-Host ''; Write-Host 'Done. You can close this window and go back to jdot.'`;
     spawn("cmd.exe", ["/c", "start", "Claude sign-in", "powershell.exe", "-NoExit", "-NoProfile", "-Command", ps], { detached: true, stdio: "ignore", windowsHide: false }).unref();
     return Promise.resolve();
   }

@@ -1,5 +1,5 @@
-// A stand-in for Tempo (and for the AI API) so teamdot can be tested end to end before Tempo's local-app
-// endpoints exist. Implements exactly the contract teamdot asks Tempo for.
+// A stand-in for Tempo (and for the AI API) so jdot can be tested end to end before Tempo's local-app
+// endpoints exist. Implements exactly the contract jdot asks Tempo for.
 "use strict";
 const http = require("http");
 const crypto = require("crypto");

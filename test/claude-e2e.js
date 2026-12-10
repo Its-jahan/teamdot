@@ -43,7 +43,7 @@ async function launch() {
   ok((await win.textContent("#cl-status")).includes("jahan@blazing.market · Pro"), "shows account and plan", await win.textContent("#cl-status"));
   ok((await win.textContent("#cl-chip")) === "On", "marked On");
   await win.screenshot({ path: `${SHOTS}/23-claude-connected.png` });
-  ok(!fs.readFileSync(path.join(DATA, "config.json"), "utf8").match(/token|oauth|session/i), "teamdot stores no Claude credentials");
+  ok(!fs.readFileSync(path.join(DATA, "config.json"), "utf8").match(/token|oauth|session/i), "jdot stores no Claude credentials");
   await win.keyboard.press("Escape");
 
   console.log("Messages are summarized through Claude Code");
@@ -63,8 +63,8 @@ async function launch() {
     await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 777, type: "private", title: "Mahsa" }, sender: { name: "Mahsa" }, text } });
     await sleep(400);
   }
-  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Mahsa")).length === 3), "three messages arrive, each notified right away");
-  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Claude: Mahsa (3 msg)")).length === 3, 15000), "after it goes quiet, one summary covers all three");
+  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Mahsa") && t.includes("3 messages")).length === 1), "three messages arrive as one conversation card");
+  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Claude: Mahsa (3 msg)")).length === 1, 15000), "after it goes quiet, one summary covers all three");
   const callsAfter = fs.readFileSync(path.join(FC, "calls.log"), "utf8").split("\n").filter((l) => l.includes('"-p"')).length;
   ok(callsAfter - callsBefore === 1, "only one Claude call for the conversation", `${callsAfter - callsBefore} calls`);
   const lastPrompt = fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).pop().input;
@@ -88,7 +88,7 @@ async function launch() {
   console.log("Stop using Claude");
   await win.click("#cl-go");
   ok(await until(async () => (await win.evaluate(() => fetch("/api/me").then((r) => r.json()))).ai.provider === "off"), "turned off");
-  ok((await win.textContent("#cl-go")) === "Use Claude", "button offers to turn it back on");
+  ok(await until(async () => (await win.textContent("#cl-go")) === "Use Claude"), "button offers to turn it back on", await win.textContent("#cl-go"));
 
   await app.close(); mock.kill();
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -1,4 +1,4 @@
-// Updater end to end on Linux: a packaged teamdot 2.1.0 finds release 2.2.0, blocks the app with
+// Updater end to end on Linux: a packaged jdot 2.1.0 finds release 2.2.0, blocks the app with
 // "Update to new version", downloads, swaps itself on disk and restarts as 2.2.0.
 "use strict";
 const path = require("path");
@@ -18,7 +18,7 @@ async function pack(version, out) {
   const pkgFile = path.join(APP, "package.json"), orig = fs.readFileSync(pkgFile, "utf8");
   fs.writeFileSync(pkgFile, JSON.stringify({ ...JSON.parse(orig), version }, null, 2));
   try {
-    const [dir] = await packager({ dir: APP, name: "teamdot", out, overwrite: true, asar: true, platform: "linux", arch: "x64", quiet: true,
+    const [dir] = await packager({ dir: APP, name: "jdot", out, overwrite: true, asar: true, platform: "linux", arch: "x64", quiet: true,
       ignore: (p) => /^[\\/](node_modules[\\/].|test|README\.md|TEMPO-CONTRACT\.md)/.test(p),
       electronVersion: require(path.join(APP, "node_modules/electron/package.json")).version });
     return dir;
@@ -31,22 +31,22 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
   console.log("Packaging 2.1.0 and 2.2.0 for Linux…");
   const old = await pack("2.1.0", WORK + "/b1"), neu = await pack("2.2.0", WORK + "/b2");
   fs.renameSync(old, WORK + "/install"); // where the "installed" app lives
-  fs.renameSync(neu, WORK + "/teamdot");
-  execFileSync("zip", ["-qry", WORK + "/dl/teamdot-linux-test.zip", "teamdot"], { cwd: WORK });
-  const size = fs.statSync(WORK + "/dl/teamdot-linux-test.zip").size;
+  fs.renameSync(neu, WORK + "/jdot");
+  execFileSync("zip", ["-qry", WORK + "/dl/jdot-linux-test.zip", "jdot"], { cwd: WORK });
+  const size = fs.statSync(WORK + "/dl/jdot-linux-test.zip").size;
   const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore", env: { ...process.env, MOCK_DL_DIR: WORK + "/dl" } });
   await sleep(600);
 
-  const env = { ...process.env, TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "teamdot-linux-test.zip" };
+  const env = { ...process.env, TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "jdot-linux-test.zip" };
   console.log("No release yet");
-  let app = await _electron.launch({ executablePath: WORK + "/install/teamdot", args: ["--no-sandbox"], env });
+  let app = await _electron.launch({ executablePath: WORK + "/install/jdot", args: ["--no-sandbox"], env });
   let win = await app.firstWindow();
   await sleep(4500);
   ok(await win.isHidden("#update"), "no update screen when GitHub has no release (404)");
   ok((await win.evaluate(() => fetch("/api/me").then((r) => r.json()))).version === "2.1.0", "running 2.1.0");
 
   console.log("Release 2.2.0 published");
-  await post("/mock/release", { tag_name: "v2.2.0", body: "Faster sync\nNew icon", assets: [{ name: "teamdot-linux-test.zip", size, browser_download_url: `${MOCK}/dl/teamdot-linux-test.zip` }, { name: "teamdot-mac-arm64.zip", size: 1, browser_download_url: "x" }] });
+  await post("/mock/release", { tag_name: "v2.2.0", body: "Faster sync\nNew icon", assets: [{ name: "jdot-linux-test.zip", size, browser_download_url: `${MOCK}/dl/jdot-linux-test.zip` }, { name: "jdot-mac-arm64.zip", size: 1, browser_download_url: "x" }] });
   await win.evaluate(() => fetch("/api/update/check", { method: "POST" }));
   ok(await until(() => win.isVisible("#update")), "update screen appears");
   ok((await win.textContent("#up-to")) === "2.2.0" && (await win.textContent("#up-from")) === "2.1.0", "shows 2.1.0 → 2.2.0");
@@ -57,12 +57,12 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
   await win.screenshot({ path: `${SHOTS}/10-update-required.png` });
 
   console.log("Bad download → error + retry");
-  fs.renameSync(WORK + "/dl/teamdot-linux-test.zip", WORK + "/dl/hold.zip");
+  fs.renameSync(WORK + "/dl/jdot-linux-test.zip", WORK + "/dl/hold.zip");
   await win.click("#up-go");
   ok(await until(async () => (await win.textContent("#up-go")) === "Try again"), "failed download shows Try again");
   ok((await win.textContent("#up-error")).includes("Download failed"), "and says why");
   await win.screenshot({ path: `${SHOTS}/11-update-error.png` });
-  fs.renameSync(WORK + "/dl/hold.zip", WORK + "/dl/teamdot-linux-test.zip");
+  fs.renameSync(WORK + "/dl/hold.zip", WORK + "/dl/jdot-linux-test.zip");
 
   console.log("Update to new version");
   const oldPid = app.process().pid;
@@ -70,14 +70,14 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
   // the app quits, the script swaps the folder and starts the new version
   ok(await until(() => { try { process.kill(oldPid, 0); return false; } catch { return true; } }, 60000), "old app quits by itself");
   ok(await until(() => fs.existsSync(WORK + "/install/resources/app.asar") && asarVersion(WORK + "/install") === "2.2.0", 30000), "installed copy is now 2.2.0");
-  const running = await until(() => { const o = execFileSync("pgrep", ["-f", WORK + "/install/teamdot"]).toString().trim(); return o || null; }, 20000);
+  const running = await until(() => { const o = execFileSync("pgrep", ["-f", WORK + "/install/jdot"]).toString().trim(); return o || null; }, 20000);
   ok(!!running, "new version started by itself");
   ok(!fs.existsSync(WORK + "/install.old"), "old copy cleaned up");
-  try { execFileSync("pkill", ["-f", WORK + "/install/teamdot"]); } catch {}
+  try { execFileSync("pkill", ["-f", WORK + "/install/jdot"]); } catch {}
   await sleep(1500);
 
   console.log("2.2.0 with 2.2.0 released");
-  app = await _electron.launch({ executablePath: WORK + "/install/teamdot", args: ["--no-sandbox"], env });
+  app = await _electron.launch({ executablePath: WORK + "/install/jdot", args: ["--no-sandbox"], env });
   win = await app.firstWindow();
   await sleep(4500);
   const me = await win.evaluate(() => fetch("/api/me").then((r) => r.json()));

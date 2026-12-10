@@ -1,5 +1,5 @@
 // Tempo connection: sign in with the person's own Tempo login (browser + loopback redirect, OAuth 2 with PKCE),
-// then pull only that person's events. teamdot never sees anyone else's data: Tempo decides what the token can read.
+// then pull only that person's events. jdot never sees anyone else's data: Tempo decides what the token can read.
 //
 // The endpoint paths below are what we asked Ale for. They live in config.json ("tempo": {...}) so they can be
 // changed to match Tempo without a new build.
@@ -89,7 +89,7 @@ class Tempo {
   async finishLogin({ code, state, token }) {
     const p = this.pending;
     // a token handed straight back (simplest form Tempo might choose) is accepted too, but only for our own state
-    if (!p || state !== p.state || Date.now() - p.at > 10 * 60 * 1000) throw new Error("This sign-in link is old or wasn't started from teamdot. Try again.");
+    if (!p || state !== p.state || Date.now() - p.at > 10 * 60 * 1000) throw new Error("This sign-in link is old or wasn't started from jdot. Try again.");
     this.pending = null;
     let tok;
     if (token) tok = { access_token: token };
@@ -128,7 +128,13 @@ class Tempo {
     return j;
   }
 
-  async _refresh() {
+  // Tempo rotates the refresh token on every refresh, so two refreshes at once would make the second one fail:
+  // everyone waits for the same refresh.
+  _refresh() {
+    if (!this._refreshing) this._refreshing = this._doRefresh().finally(() => { this._refreshing = null; });
+    return this._refreshing;
+  }
+  async _doRefresh() {
     const s = this.secrets.get();
     if (!s?.refresh_token) return false;
     try { this._saveToken(await this._token({ grant_type: "refresh_token", refresh_token: s.refresh_token, client_id: this.c.clientId })); return true; }
@@ -158,6 +164,7 @@ class Tempo {
       name: str(pick(u.name, u.display_name, u.username, u.email, "You")),
       email: str(pick(u.email, "")),
       telegram: str(pick(u.telegram_username, u.telegram?.username, "")),
+      telegram_linked: u.telegram_linked != null ? !!u.telegram_linked : null,
       sources: Array.isArray(j.sources || u.sources) ? (j.sources || u.sources).map(String) : null,
     };
     const s = this.secrets.get(); this.secrets.set({ ...s, user });

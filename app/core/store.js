@@ -71,29 +71,91 @@ class Store {
   item(id) { return this.d.items.find((i) => i.id === Number(id)) || null; }
   update(id, f) { const it = this.item(id); if (it) { Object.assign(it, f, { updated: Date.now() / 1000 }); this.save(); } return it; }
 
+  // One conversation = one chat (or Figma file / Plane task). Tempo's chat id when there is one.
+  static convKey(it) { return it.conv ? `${it.source}:${it.conv}` : `${it.source}:${it.place || ""}:${it.is_group ? "" : it.sender}`; }
+  convItems(key) { return this.d.items.filter((i) => Store.convKey(i) === key).sort((a, b) => a.created - b.created); }
+  groups() {
+    const m = new Map();
+    for (const it of this.d.items) { const k = Store.convKey(it); (m.get(k) || m.set(k, []).get(k)).push(it); }
+    for (const list of m.values()) list.sort((a, b) => a.created - b.created);
+    return m;
+  }
+  // the conversation's current state, shown as ONE card: latest message, its summary, how many messages
+  static convRow(key, all) {
+    const open = all.filter((i) => i.status === "open");
+    const latest = all[all.length - 1];
+    const known = [...all].reverse().find((i) => ["high", "normal", "low"].includes(i.priority));
+    const pend = all.some((i) => i.status === "open" && i.priority === "pending");
+    const summarised = [...all].reverse().find((i) => i.summary);
+    return {
+      ...Store.row(latest), conv: key, status: open.length ? "open" : "done",
+      priority: pend && (!known || known.created < latest.created) ? "pending" : known ? known.priority : latest.priority,
+      summary: summarised ? summarised.summary : "",
+      count: open.length || all.length, total: all.length,
+      unread: open.filter((i) => !i.read).length, read: open.some((i) => !i.read) ? 0 : 1,
+    };
+  }
   list(view, q) {
     q = String(q || "").trim().toLowerCase();
-    let rows = this.d.items;
-    if (view === "open") rows = rows.filter((i) => i.status === "open");
-    else if (view === "urgent") rows = rows.filter((i) => i.status === "open" && i.priority === "high");
-    else if (view === "direct") rows = rows.filter((i) => i.status === "open" && !i.is_group);
-    else if (view === "done") rows = rows.filter((i) => i.status === "done");
-    if (q) rows = rows.filter((i) => [i.sender, i.place, i.subject, i.body, i.summary].some((s) => String(s || "").toLowerCase().includes(q)));
-    return [...rows].sort((a, b) => b.created - a.created).slice(0, 300).map(Store.row);
+    let rows = [];
+    const muted = this.mutedSet();
+    for (const [key, all] of this.groups()) {
+      if (q && !all.some((i) => [i.sender, i.place, i.subject, i.body, i.summary].some((s) => String(s || "").toLowerCase().includes(q)))) continue;
+      const r = { ...Store.convRow(key, all), muted: muted.has(key) };
+      if (view === "open" && r.status !== "open") continue;
+      if (view === "urgent" && !(r.status === "open" && r.priority === "high")) continue;
+      if (view === "direct" && !(r.status === "open" && !r.is_group)) continue;
+      if (view === "done" && r.status !== "done") continue;
+      rows.push(r);
+    }
+    return rows.sort((a, b) => b.created - a.created).slice(0, 300);
   }
   static row(i) {
     const { notes, ...rest } = i;
     return { ...rest, body: String(i.body).slice(0, 400) };
   }
   counts() {
-    const open = this.d.items.filter((i) => i.status === "open");
+    const rows = [...this.groups()].map(([k, all]) => Store.convRow(k, all)).filter((r) => r.status === "open");
     return {
-      open: open.length,
-      urgent: open.filter((i) => i.priority === "high").length,
-      direct: open.filter((i) => !i.is_group).length,
-      unread: open.filter((i) => !i.read && i.priority !== "low").length,
+      open: rows.length,
+      urgent: rows.filter((r) => r.priority === "high").length,
+      direct: rows.filter((r) => !r.is_group).length,
+      unread: rows.filter((r) => r.unread && r.priority !== "low").length,
     };
   }
+  // the whole conversation an item belongs to: card + its messages (newest 100) + reminders
+  conversation(id) {
+    const it = this.item(id); if (!it) return null;
+    const key = Store.convKey(it), all = this.convItems(key);
+    const ids = new Set(all.map((i) => i.id));
+    return {
+      ...Store.convRow(key, all), id: all[all.length - 1].id, muted: this.mutedSet().has(key),
+      messages: all.slice(-100).map((i) => ({ id: i.id, sender: i.sender, subject: i.subject, body: i.body, created: i.created, url: i.url, status: i.status })),
+      notes: all.flatMap((i) => i.notes || []).sort((a, b) => a.created - b.created),
+      reminders: this.d.reminders.filter((r) => ids.has(r.item_id) && (r.status === "scheduled" || r.status === "fired")).sort((a, b) => a.due - b.due),
+    };
+  }
+  setConv(id, patch) {
+    const it = this.item(id); if (!it) return;
+    for (const i of this.convItems(Store.convKey(it))) Object.assign(i, patch, { updated: Date.now() / 1000 });
+    this.save();
+  }
+
+  // ── what the person asked jdot to remember (used by the AI), muted conversations, the Ask chat ──
+  notes() { return this.get("notes", []); }
+  addNote(text) { const n = { id: (this.get("noteSeq", 0) + 1), text: String(text).trim().slice(0, 300), created: Date.now() / 1000 }; this.set("noteSeq", n.id); this.set("notes", [...this.notes(), n].slice(-100)); return n; }
+  deleteNote(id) { this.set("notes", this.notes().filter((n) => n.id !== Number(id))); }
+  mutedSet() { return new Set(this.get("muted", [])); }
+  isMuted(it) { return !!it && this.mutedSet().has(Store.convKey(it)); }
+  setMuted(id, on) {
+    const it = this.item(id); if (!it) return;
+    const m = this.mutedSet(), k = Store.convKey(it);
+    on ? m.add(k) : m.delete(k);
+    this.set("muted", [...m]);
+  }
+  chat() { return this.get("chat", []); }
+  pushChat(entry) { const c = [...this.chat(), { at: Date.now() / 1000, ...entry }].slice(-60); this.set("chat", c); return c.length - 1; }
+  updateChat(i, patch) { const c = this.chat(); if (c[i]) { c[i] = { ...c[i], ...patch }; this.set("chat", c); } return c[i]; }
 
   // ── reminders: scheduled -> fired (ringing until dismissed) -> done | cancelled ──
   addReminder({ item_id, title, kind = "other", due, fire_at, auto = 1 }) {

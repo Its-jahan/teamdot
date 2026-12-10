@@ -1,8 +1,9 @@
-// The always-on part of teamdot, running inside the desktop app: keeps pulling this person's events from Tempo,
+// The always-on part of jdot, running inside the desktop app: keeps pulling this person's events from Tempo,
 // triages them, and rings reminders on time. Emits events the UI listens to over the local stream.
 "use strict";
 const { EventEmitter } = require("events");
 const ai = require("./ai");
+const { Store } = require("./store");
 
 const sleep = (ms, signal) => new Promise((res) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true }); });
 
@@ -20,12 +21,8 @@ class Engine extends EventEmitter {
 
   setState(patch) { Object.assign(this.state, patch); this.emit("status", { ...this.state }); }
   // which AI summarises messages: the person's own Claude (Claude Code), an API key, or nothing
-  provider() {
-    const a = this.settings.get().ai || {};
-    if (a.provider === "claude" && this.claude) return "claude";
-    if (a.provider === "off") return "off";
-    return a.key ? "api" : "off";
-  }
+  // Claude only (the person's own subscription through Claude Code); team chats never go to another AI provider
+  provider() { return (this.settings.get().ai || {}).provider === "claude" && this.claude ? "claude" : "off"; }
   _aiState() { const p = this.provider(); this.state.ai = p === "off" ? "off" : "on"; this.state.ai_provider = p; }
 
   start() {
@@ -95,16 +92,16 @@ class Engine extends EventEmitter {
     if (initial) this.store.update(it.id, { read: 1 });
     this.emit("item", { id: it.id, new: !quiet });
     // notify right away with the message itself; the AI summary comes later, once per conversation
-    if (!quiet) this.emit("triaged", this.triagedEvent(it.id, true));
+    if (!quiet) this.emit("triaged", this.triagedEvent(it.id, !this.store.isMuted(it)));
     if (hasAI) this.schedule(it, quiet);
     return it;
   }
 
   // ── one AI summary per conversation, when it goes quiet (saves the person's Claude usage) ──
-  convKey(it) { return it.conv ? `${it.source}:${it.conv}` : `${it.source}:${it.place || ""}:${it.is_group ? "" : it.sender}`; }
+  convKey(it) { return Store.convKey(it); }
   schedule(it, quiet) {
     const key = this.convKey(it), now = Date.now();
-    const quietMs = (this.quietSeconds ?? 120) * 1000, maxMs = (this.maxWaitSeconds ?? 600) * 1000;
+    const quietMs = (this.quietSeconds ?? (this.settings.get().prefs?.quietMinutes || 2) * 60) * 1000, maxMs = (this.maxWaitSeconds ?? 600) * 1000;
     const c = this.convs.get(key) || { ids: [], first: now, quiet: true };
     c.ids.push(it.id); c.quiet = c.quiet && quiet;
     clearTimeout(c.timer);
@@ -114,7 +111,24 @@ class Engine extends EventEmitter {
     this.convs.set(key, c);
   }
   // after a restart, conversations that were still waiting for a summary are picked up again
-  resumePending() { for (const it of this.store.d.items) if (it.priority === "pending") this.schedule(it, true); }
+  resumePending() {
+    for (const it of this.store.d.items) if (it.priority === "pending") this.schedule(it, true);
+    if (this.provider() === "claude") this.retryUnsummarized();
+  }
+  // Messages that arrived while AI was off or failing (e.g. the first-login backlog before Claude was connected)
+  // get summarised once Claude is on: open ones from the last 48 hours, at most twice each.
+  retryUnsummarized() {
+    if (this.provider() === "off") return 0;
+    const since = this.now() - 48 * 3600;
+    let n = 0;
+    for (const it of this.store.d.items) {
+      if (it.priority !== "unknown" || it.status !== "open" || it.created < since || (it.ai_tries || 0) >= 2) continue;
+      this.store.update(it.id, { priority: "pending", ai_tries: (it.ai_tries || 0) + 1 });
+      this.schedule(it, true); n++;
+    }
+    if (n) this.emit("item", { id: 0 });
+    return n;
+  }
 
   async pump() {
     if (this.busy) return;
@@ -131,25 +145,24 @@ class Engine extends EventEmitter {
     const items = ids.map((id) => this.store.item(id)).filter(Boolean).sort((a, b) => a.created - b.created);
     if (!items.length) return;
     const last = items[items.length - 1];
-    const cfg = this.settings.get().ai || {};
     const me = this.tempo.secrets.get()?.user?.name || "";
     const earlier = this.store.get(`conv:${key}`, "");
-    const built = ai.build(items, me, earlier);
+    const built = ai.build(items, me, earlier, this.store.notes());
     const p = this.provider();
-    const t = p === "claude" ? await ai.triageClaude(this.claude, built) : p === "api" ? await ai.triage(cfg, built, { fetchImpl: this.aiFetch }) : null;
+    const t = p === "claude" ? await ai.triageClaude(this.claude, built) : null;
     const unknown = () => { for (const it of items) if (it.priority === "pending") this.store.update(it.id, { priority: "unknown" }); };
-    const bad = { key: "bad_key", claude_auth: "claude_auth", claude_limit: "claude_limit" }[t?.error];
+    const bad = { claude_auth: "claude_auth", claude_limit: "claude_limit" }[t?.error];
     if (bad) { this.setState({ ai: bad }); unknown(); }
     else if (!t || t.error) unknown();
     else {
       if (this.state.ai !== "on") this.setState({ ai: "on" });
-      // the conversation's summary and priority go on each of its new messages
-      for (const it of items) this.store.update(it.id, { summary: t.summary, priority: t.priority, category: t.category });
+      // one summary per conversation: it goes on the newest message; the others just get the priority
+      for (const it of items) this.store.update(it.id, it === last ? { summary: t.summary, priority: t.priority, category: t.category } : { priority: t.priority, category: t.category });
       this.store.set(`conv:${key}`, t.summary.slice(0, 500));
       for (const r of t.reminders) this.store.addReminder({ item_id: last.id, ...r });
       if (t.reminders.length) this.emit("reminders", {});
       // only an urgent conversation gets a second notification, now with the summary
-      if (!quiet && t.priority === "high") this.emit("escalate", this.triagedEvent(last.id, true));
+      if (!quiet && t.priority === "high" && !this.store.isMuted(last)) this.emit("escalate", this.triagedEvent(last.id, true));
     }
     for (const it of items) this.emit("item", { id: it.id });
   }
@@ -174,7 +187,7 @@ class Engine extends EventEmitter {
   }
   firedReminders() { return this.store.upcoming().filter((r) => r.status === "fired").map((r) => this.reminderEvent(r.id)); }
 
-  settingsChanged() { this._aiState(); this.emit("status", { ...this.state }); }
+  settingsChanged() { this._aiState(); this.emit("status", { ...this.state }); this.retryUnsummarized(); }
 }
 
 module.exports = { Engine };

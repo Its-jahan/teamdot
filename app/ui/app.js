@@ -1,10 +1,10 @@
-/* teamdot inbox UI — vanilla JS, served by the app itself on 127.0.0.1. Everything here is the signed-in
+/* jdot inbox UI — vanilla JS, served by the app itself on 127.0.0.1. Everything here is the signed-in
    person's own Tempo events; there is no shared team inbox any more. */
 (() => {
   "use strict";
   const $ = (s, el = document) => el.querySelector(s);
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-  const desk = window.teamdot || null; // bridge exposed by the desktop app (preload)
+  const desk = window.jdot || null; // bridge exposed by the desktop app (preload)
   if (desk) document.documentElement.classList.add("is-desktop", "platform-" + (desk.platform || "unknown"));
 
   const SOURCE = { telegram: "Telegram", figma: "Figma", plane: "Plane" };
@@ -112,7 +112,7 @@
   // ── boot ──
   async function boot() {
     try { S.me = await api("/api/me"); }
-    catch { showLogin("teamdot couldn’t start its inbox. Quit and open it again."); return; }
+    catch { showLogin("jdot couldn’t start its inbox. Quit and open it again."); return; }
     startStream();
     renderUpdate(S.me.update);
     if (!S.me.signedIn) { showLogin(S.me.status?.error || ""); return; }
@@ -136,12 +136,12 @@
     } catch { if (!quiet) toast("Couldn’t load messages. Try again."); }
     S.loading = false;
     renderList(); renderCounts();
-    $("#list-sub").textContent = S.items.length ? `${S.items.length} message${S.items.length === 1 ? "" : "s"}` : "";
+    $("#list-sub").textContent = S.items.length ? `${S.items.length} conversation${S.items.length === 1 ? "" : "s"}` : "";
   }
   function renderCounts() {
     for (const k of ["open", "urgent", "direct"]) { const n = S.counts[k] || 0; $(`.count[data-c="${k}"]`).textContent = n ? String(n) : ""; }
     const unread = S.counts.unread || 0;
-    document.title = unread ? `(${unread}) teamdot` : "teamdot";
+    document.title = unread ? `(${unread}) jdot` : "jdot";
     desk?.setBadge?.(unread);
   }
   const EMPTY = {
@@ -178,6 +178,8 @@
             prioChip(p),
             el("span", { class: "chip src", dataset: { s: it.source }, text: srcLabel(it.source) }),
             where && el("span", { class: "chip" + (it.is_group ? " team-chip" : ""), dir: "auto", text: where }),
+            it.count > 1 && el("span", { class: "chip count-chip", text: `${it.count} messages` }),
+            it.muted && el("span", { class: "chip", title: "Muted", text: "Muted" }),
             it.status === "done" && el("span", { class: "chip", text: "Done" }),
             !it.read && p !== "low" && el("span", { class: "sr-only", text: "Unread" }))));
       ul.append(el("li", {}, btn));
@@ -214,7 +216,7 @@
       return;
     }
     const row = $(`#list .row[data-id="${id}"]`);
-    if (row && row.classList.contains("unread")) { row.classList.remove("unread"); S.counts.unread = Math.max(0, (S.counts.unread || 1) - 1); renderCounts(); }
+    if (row && row.classList.contains("unread")) { row.classList.remove("unread"); loadList({ quiet: true }); }
     const it = S.items.find((x) => x.id === id); if (it) it.read = 1;
     renderDetail(); setupComposer();
     $("#detail-scroll").scrollTop = 0;
@@ -236,21 +238,21 @@
           el("time", { datetime: new Date(d.created * 1000).toISOString(), title: fmtDate.format(new Date(d.created * 1000)), text: ago(d.created) }))),
       el("div", { class: "d-actions" },
         d.url && /^https?:\/\//.test(d.url) && el("a", { class: "btn btn-s", href: d.url, target: "_blank", rel: "noopener" }, icon("i-ext"), OPEN_IN[d.source] || "Open original"),
-        el("button", { class: "btn btn-s", type: "button", onclick: () => setStatus(d.status === "open" ? "done" : "open") }, icon("i-check"), d.status === "open" ? "Done" : "Reopen")));
+        el("button", { class: "btn btn-s", type: "button", "aria-pressed": String(!!d.muted), title: d.muted ? "Notifications from this conversation are off" : "Stop notifications from this conversation",
+          onclick: async () => { try { S.detail = await api(`/api/items/${d.id}/mute`, { method: "POST", body: { on: !d.muted } }); renderDetail(); loadList({ quiet: true }); toast(S.detail.muted ? "Muted. You won’t get notifications from this conversation." : "Unmuted."); } catch {} } },
+          icon("i-mute"), d.muted ? "Unmute" : "Mute"),
+        el("button", { class: "btn btn-s", type: "button", onclick: () => setItemStatus(d.status === "open" ? "done" : "open") }, icon("i-check"), d.status === "open" ? "Done" : "Reopen")));
 
     let ai;
-    if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "teamdot summarizes the whole conversation once it goes quiet for a couple of minutes, so your AI usage stays low." });
+    if (d.priority === "pending") ai = el("p", { class: "ai-pending", text: "jdot summarizes the whole conversation once it goes quiet for a couple of minutes, so your AI usage stays low." });
     else if (d.summary) ai = el("p", { class: "ai-summary", dir: "auto", text: d.summary });
     else { const on = S.me?.ai?.provider && S.me.ai.provider !== "off";
-      ai = el("p", { class: "ai-pending" }, on ? "AI couldn’t summarize this message. The original is below." : "AI summaries are off. ",
-        !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Turn on AI")); }
+      ai = el("p", { class: "ai-pending" }, on ? "No summary yet. The messages are below." : "AI summaries are off. ",
+        !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Connect Claude")); }
 
     const parts = [head,
       el("div", { class: "card ai-card" }, el("p", { class: "card-label" }, icon("i-spark"), "Summary"), ai),
-      el("div", { class: "card" },
-        el("p", { class: "card-label", text: "Original message" }),
-        d.subject && el("p", { class: "msg-subject", dir: "auto", text: d.subject }),
-        el("p", { class: "msg-body", dir: "auto", text: d.body })),
+      threadCard(d),
       reminderCard(d)];
     if (d.notes?.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: "Your notes" }),
       el("ol", { class: "timeline" }, d.notes.map((n) => el("li", { class: "tl note" },
@@ -258,13 +260,29 @@
           el("div", { class: "tl-bubble", dir: "auto", text: n.text })))))));
     $("#detail").replaceChildren(...parts.filter(Boolean));
   }
+  // every message of the conversation, oldest first, newest at the bottom
+  function threadCard(d) {
+    const msgs = d.messages || [];
+    const label = msgs.length > 1 ? `Messages (${d.total > msgs.length ? `last ${msgs.length} of ${d.total}` : msgs.length})` : "Message";
+    let lastSender = "";
+    return el("div", { class: "card" },
+      el("p", { class: "card-label", text: label }),
+      el("ol", { class: "thread" }, msgs.map((m) => {
+        const same = m.sender === lastSender; lastSender = m.sender;
+        return el("li", { class: "msg" + (same ? " same" : "") + (m.status === "done" ? " done" : "") },
+          !same && el("div", { class: "msg-head" }, el("strong", { dir: "auto", text: m.sender }),
+            el("time", { datetime: new Date(m.created * 1000).toISOString(), title: fmtDate.format(new Date(m.created * 1000)), text: ago(m.created) })),
+          m.subject && el("p", { class: "msg-subject", dir: "auto", text: m.subject }),
+          el("p", { class: "msg-body", dir: "auto", text: m.body }));
+      })));
+  }
   function goBack() { saveDraft(); $("#app").dataset.view = "list"; $(`#list .row[data-id="${S.selected}"]`)?.focus(); }
-  async function setStatus(status, silent, id = S.selected) {
+  async function setItemStatus(status, silent, id = S.selected) {
     try {
       const d = await api(`/api/items/${id}/status`, { method: "POST", body: { status } });
       if (S.selected === id) { S.detail = d; renderDetail(); }
       loadList({ quiet: true });
-      if (!silent && status === "done") toast("Marked done and moved out of Open.", { label: "Undo", run: () => setStatus("open", true, id) });
+      if (!silent && status === "done") toast("Conversation marked done and moved out of Open.", { label: "Undo", run: () => setItemStatus("open", true, id) });
     } catch { toast("Couldn’t change the status. Try again."); }
   }
 
@@ -302,8 +320,7 @@
     $(".conn-text", c).textContent = STATE_TEXT[st.tempo] || "Connecting…";
     c.title = st.tempo === "offline" ? `Can’t reach Tempo: ${st.error || "no connection"}. Click to try now.` : st.last_sync ? `Last synced ${ago(st.last_sync)}. Click to sync now.` : "Click to sync now.";
     const b = $("#banner");
-    if (st.tempo === "offline") { b.hidden = false; b.className = "banner error"; b.textContent = "Can’t reach Tempo right now. teamdot keeps trying; anything that arrives meanwhile will show up once it’s back."; }
-    else if (st.ai === "bad_key") { b.hidden = false; b.className = "banner"; b.replaceChildren("Your AI key was rejected, so new messages aren’t summarized. ", el("button", { type: "button", class: "link", onclick: openSettings }, "Check the key")); }
+    if (st.tempo === "offline") { b.hidden = false; b.className = "banner error"; b.textContent = "Can’t reach Tempo right now. jdot keeps trying; anything that arrives meanwhile will show up once it’s back."; }
     else if (st.ai === "claude_auth") { b.hidden = false; b.className = "banner"; b.replaceChildren("Claude isn’t signed in on this computer any more, so new messages aren’t summarized. ", el("button", { type: "button", class: "link", onclick: () => { openSettings(); claudeSetup(); } }, "Sign in to Claude again")); }
     else if (st.ai === "claude_limit") { b.hidden = false; b.className = "banner"; b.textContent = "You’ve reached your Claude usage limit for now, so new messages aren’t summarized. Messages and notifications still arrive."; }
     else b.hidden = true;
@@ -315,7 +332,8 @@
     if (es) return;
     es = new EventSource("/api/stream");
     es.addEventListener("hello", (e) => { const me = JSON.parse(e.data); if (S.me && S.me.signedIn && me.signedIn) { loadList({ quiet: true }); if (S.selected) refreshDetail(); } setStatus(me.status); });
-    es.addEventListener("status", (e) => setStatus(JSON.parse(e.data)));
+    es.addEventListener("status", (e) => { setStatus(JSON.parse(e.data)); if (!askBox.hidden) loadAsk(); });
+    es.addEventListener("ask", (e) => { S.ask.busy = JSON.parse(e.data).busy; if (!askBox.hidden && !S.ask.busy) loadAsk(); });
     es.addEventListener("claude", (e) => { if (S.me) S.me.claude = JSON.parse(e.data); if (dlg.open) renderClaude(); });
     es.addEventListener("update", (e) => { const u = JSON.parse(e.data); if (S.me) S.me.update = u; renderUpdate(u); });
     es.addEventListener("auth", (e) => { const a = JSON.parse(e.data); if (a.signedIn !== !!S.me?.signedIn) boot(); });
@@ -379,7 +397,7 @@
   $("#ring").addEventListener("change", (e) => { S.prefs.ring = e.target.checked; savePrefs(); });
   $("#test-notify").addEventListener("click", () => {
     toggleMenu(false);
-    const msg = { id: 0, title: "Urgent — Test · teamdot", body: "Notifications are working.", urgent: true, silent: !S.prefs.sound };
+    const msg = { id: 0, title: "Urgent — Test · jdot", body: "Notifications are working.", urgent: true, silent: !S.prefs.sound };
     if (desk?.notify) desk.notify(msg); else toast("Notifications only work in the desktop app.");
   });
   $("#menu-settings").addEventListener("click", () => { toggleMenu(false); openSettings(); });
@@ -428,7 +446,7 @@
   }
   function renderReminderList() {
     const ul = $("#rem-list");
-    if (!S.reminders.length) { ul.replaceChildren(el("li", { class: "rem-empty", text: S.me?.ai?.provider && S.me.ai.provider !== "off" ? "No upcoming reminders. When a message mentions a time — “I’ll call you in an hour”, “send it by tonight” — teamdot sets one automatically." : "No upcoming reminders. Use “Remind me” on any message. With AI turned on, teamdot also sets them automatically from times people mention." })); return; }
+    if (!S.reminders.length) { ul.replaceChildren(el("li", { class: "rem-empty", text: S.me?.ai?.provider && S.me.ai.provider !== "off" ? "No upcoming reminders. When a message mentions a time — “I’ll call you in an hour”, “send it by tonight” — jdot sets one automatically." : "No upcoming reminders. Use “Remind me” on any message. With AI turned on, jdot also sets them automatically from times people mention." })); return; }
     ul.replaceChildren(...S.reminders.map((r) => el("li", { class: "rem", dataset: { status: r.status } },
       el("span", { class: "rem-title", dir: "auto", text: r.title }),
       el("span", { class: "rem-actions" },
@@ -457,7 +475,7 @@
     const tonight = at(21, 0), dtInput = el("input", { class: "input", type: "datetime-local", "aria-label": "Custom reminder time" });
     return el("div", { class: "card" },
       el("p", { class: "card-label" }, icon("i-bell"), "Reminders"),
-      rows.length ? el("ul", { class: "rem-list" }, rows) : el("p", { class: "rem-empty", text: "No reminder for this message." }),
+      rows.length ? el("ul", { class: "rem-list" }, rows) : el("p", { class: "rem-empty", text: "No reminder for this conversation." }),
       el("div", { class: "remind-me", role: "group", "aria-label": "Remind me" },
         el("span", { class: "c-hint", text: "Remind me:" }),
         el("button", { class: "btn btn-s", type: "button", onclick: () => add(Date.now() / 1000 + 3600) }, "In 1 hour"),
@@ -525,12 +543,8 @@
     $("#acc-tempo-sync").textContent = m.status.last_sync ? `${ago(m.status.last_sync)} (${fmtDate.format(new Date(m.status.last_sync * 1000))})` : "Not yet";
     $("#acc-tempo-base").textContent = m.tempo.base.replace(/^https?:\/\//, "");
     $("#acc-version").textContent = `Version ${m.version}`;
-    $("#ai-hint").textContent = m.ai.hasKey ? `Saved (ends ${m.ai.keyHint}). Paste a new key to replace it.` : "Stored encrypted on this computer and sent only to the AI provider.";
-    $("#ai-key").placeholder = m.ai.hasKey ? "••••••••" + m.ai.keyHint.slice(1) : "sk-…";
-    $("#ai-remove").hidden = !m.ai.hasKey;
-    if (fill) $("#ai-key-box").open = m.ai.provider === "api";
     renderClaude();
-    if (fill) { $("#ai-base").value = m.ai.base; $("#ai-model").value = m.ai.model; } // only when opened, never over typing
+    renderNotes();
   }
   // ── "Use my Claude subscription" ──
   function renderClaude() {
@@ -546,7 +560,7 @@
     else if (using && c.loggedIn) { st.className = "cl-status ok"; st.textContent = `✓ Connected to Claude${who ? ` (${who})` : ""}. New messages are summarized with your plan.`; go.textContent = "Stop using Claude"; }
     else if (c.loggedIn) { st.textContent = `Claude Code is signed in on this computer${who ? ` (${who})` : ""}.`; go.textContent = "Use Claude"; }
     else if (using) { st.className = "cl-status err"; st.textContent = "Claude Code isn’t signed in, so messages aren’t summarized."; go.textContent = "Sign in to Claude"; }
-    else { st.textContent = c.installed ? "Claude Code is installed but not signed in." : "Claude Code isn’t installed yet. teamdot installs it for you."; go.textContent = "Connect Claude"; }
+    else { st.textContent = c.installed ? "Claude Code is installed but not signed in." : "Claude Code isn’t installed yet. jdot installs it for you."; go.textContent = "Connect Claude"; }
     chip.textContent = using && c.loggedIn ? "On" : "Recommended";
     go.classList.toggle("btn-primary", !(using && c.loggedIn)); // turning it off is the quiet action
   }
@@ -554,28 +568,127 @@
   $("#cl-go").addEventListener("click", async () => {
     const c = S.me?.claude || {}, using = S.me?.ai?.provider === "claude";
     try {
-      if (using && c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: S.me.ai.hasKey ? "api" : "off" } }); toast("Claude is off for teamdot."); renderSettings(); }
+      if (using && c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: "off" } }); toast("Claude is off for jdot."); renderSettings(); }
       else if (c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: "claude" } }); toast("Claude is on. New messages will be summarized."); renderSettings(); }
       else claudeSetup();
     } catch { toast("That didn’t work. Try again."); }
   });
   $("#cl-cancel").addEventListener("click", () => api("/api/claude/cancel", { method: "POST" }).catch(() => {}));
 
-  function openSettings() { $("#ai-error").hidden = true; if (!dlg.open) dlg.showModal(); renderSettings({ fill: true }); api("/api/claude/status", { method: "POST" }).then((c) => { if (S.me) { S.me.claude = c; renderClaude(); } }).catch(() => {}); }
+  function openSettings() { if (!dlg.open) dlg.showModal(); renderSettings({ fill: true }); api("/api/claude/status", { method: "POST" }).then((c) => { if (S.me) { S.me.claude = c; renderClaude(); } }).catch(() => {}); }
   $("#open-accounts").addEventListener("click", openSettings);
-  dlg.addEventListener("close", () => { $("#ai-key").value = ""; });
   $("#acc-sync").addEventListener("click", async () => { try { await api("/api/retry", { method: "POST" }); toast("Syncing with Tempo…"); } catch {} });
   $("#acc-signout").addEventListener("click", signOut);
-  $("#ai-form").addEventListener("submit", async (e) => {
+  // ── Ask jdot ──
+  const askBox = $("#ask"), askLog = $("#ask-log"), askQ = $("#ask-q");
+  const SUGGEST = ["What do I need to do today?", "Which conversations are waiting on me?", "Remind me to send the loops to Ale at 9pm", "Ale is my lead — treat his messages as urgent"];
+  S.ask = { chat: [], busy: false, ready: false };
+  function toggleAsk(open) {
+    askBox.hidden = !open;
+    $("#ask-side").setAttribute("aria-expanded", String(open));
+    $("#ask-side").setAttribute("aria-pressed", String(open));
+    if (open) { loadAsk(); askQ.focus(); }
+  }
+  async function loadAsk() { try { const d = await api("/api/ask"); S.ask.chat = d.chat; S.ask.ready = d.ready; S.ask.busy = d.busy; renderAsk(); } catch {} }
+  const PREF_TEXT = {
+    notify: { all: "Notify me about every message", urgent: "Notify me only about urgent messages", off: "Turn notifications off" },
+    sound: { true: "Turn the urgent sound on", false: "Turn the urgent sound off" },
+    ring: { true: "Ring for reminders", false: "Don’t ring for reminders" },
+    theme: { dark: "Switch to the dark theme", light: "Switch to the light theme" },
+  };
+  function actionText(a) {
+    switch (a.type) {
+      case "add_reminder": return [icon("i-bell"), `Reminder: ${a.title}`, el("span", { class: "act-sub", text: when(a.due) })];
+      case "cancel_reminder": return [icon("i-bell"), `Cancel reminder: ${a.title}`];
+      case "remember": return [icon("i-spark"), "Remember: ", el("span", { dir: "auto", text: `“${a.text}”` })];
+      case "forget": return [icon("i-spark"), "Forget: ", el("span", { dir: "auto", text: `“${a.text}”` })];
+      case "mark_done": return [icon("i-check"), `Mark the conversation with ${a.label} done`];
+      case "reopen": return [icon("i-check"), `Reopen the conversation with ${a.label}`];
+      case "mute": return [icon("i-mute"), a.on ? `Mute ${a.label} (no notifications)` : `Unmute ${a.label}`];
+      case "set_preference": return [icon("i-link"), a.key === "quiet_minutes" ? `Summarise chats after ${a.value} quiet minute${a.value === 1 ? "" : "s"}` : (PREF_TEXT[a.key] || {})[String(a.value)] || `${a.key}: ${a.value}`];
+      default: return [a.type];
+    }
+  }
+  // "[[c42]]" in an answer becomes a link to that conversation
+  function richText(text, refs) {
+    const out = [];
+    String(text).split(/(\[\[c\d+\]\])/g).forEach((part) => {
+      const m = part.match(/^\[\[c(\d+)\]\]$/);
+      if (m) out.push(el("button", { type: "button", class: "conv-link", onclick: () => { select(+m[1]); if (isNarrow()) toggleAsk(false); } }, refs?.[m[1]] || "conversation"));
+      else if (part) out.push(part);
+    });
+    return out;
+  }
+  function renderAsk() {
+    const log = askLog; log.replaceChildren();
+    if (!S.ask.ready) {
+      log.append(el("div", { class: "ask-empty" }, el("p", { text: "Ask jdot uses your own Claude subscription." }),
+        el("button", { type: "button", class: "btn btn-primary btn-s", onclick: () => openSettings() }, "Connect Claude")));
+    } else if (!S.ask.chat.length) {
+      log.append(el("div", { class: "ask-empty" },
+        el("p", { text: "Ask about your chats and tasks, set reminders, tell jdot what matters to you, or change how it works." }),
+        el("div", { class: "ask-suggest" }, SUGGEST.map((q) => el("button", { type: "button", class: "chip-btn", dir: "auto", onclick: () => { askQ.value = q; $("#ask-form").requestSubmit(); } }, q)))));
+    }
+    S.ask.chat.forEach((c, i) => {
+      if (c.role === "user") return log.append(el("div", { class: "bubble me", dir: "auto", text: c.text }));
+      if (c.role === "error") return log.append(el("div", { class: "bubble err", role: "alert", text: c.text }));
+      const acts = (c.actions || []).map((a, j) => el("div", { class: "act", dataset: { state: a.state } },
+        el("div", { class: "act-text" }, actionText(a)),
+        a.state === "proposed"
+          ? el("div", { class: "act-btns" },
+              el("button", { type: "button", class: "btn btn-primary btn-s", onclick: () => applyAction(i, j) }, a.type === "add_reminder" ? "Add" : "Apply"),
+              el("button", { type: "button", class: "btn btn-ghost btn-s", onclick: () => applyAction(i, j, true) }, "Skip"))
+          : el("span", { class: "act-state", text: a.state === "applied" ? "✓ Done" : "Skipped" })));
+      log.append(el("div", { class: "bubble bot" }, el("div", { class: "bot-text", dir: "auto" }, richText(c.text, c.refs)), acts.length > 0 && el("div", { class: "acts" }, acts)));
+    });
+    if (S.ask.busy) log.append(el("div", { class: "bubble bot typing", "aria-label": "jdot is thinking" }, el("span"), el("span"), el("span")));
+    $("#ask-send").disabled = S.ask.busy || !S.ask.ready; askQ.disabled = !S.ask.ready;
+    log.scrollTop = log.scrollHeight;
+  }
+  $("#ask-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const key = $("#ai-key").value.trim(), err = $("#ai-error"), body = { base: $("#ai-base").value.trim(), model: $("#ai-model").value.trim() };
-    if (key) body.key = key;
-    else if (!S.me.ai.hasKey) { err.hidden = false; err.textContent = "Paste your API key first."; $("#ai-key").focus(); return; }
-    try { S.me = await api("/api/settings/ai", { method: "POST", body }); err.hidden = true; $("#ai-key").value = ""; toast(key ? "AI key saved. New messages will be summarized." : "Saved."); renderSettings(); }
-    catch (ex) { err.hidden = false; err.textContent = ex.message; }
+    const q = askQ.value.trim();
+    if (!q || S.ask.busy) return;
+    askQ.value = ""; askQ.style.height = "";
+    S.ask.chat.push({ role: "user", text: q }); S.ask.busy = true; renderAsk();
+    try { const d = await api("/api/ask", { method: "POST", body: { question: q, prefs: S.prefs } }); S.ask.chat = d.chat; }
+    catch (ex) { S.ask.chat.push({ role: "error", text: ex.message }); }
+    S.ask.busy = false; renderAsk(); askQ.focus();
   });
-  $("#ai-remove").addEventListener("click", async () => {
-    try { S.me = await api("/api/settings/ai", { method: "POST", body: { key: "" } }); toast("AI key removed."); renderSettings(); $("#ai-key").focus(); } catch {}
+  askQ.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("#ask-form").requestSubmit(); } });
+  askQ.addEventListener("input", () => { askQ.style.height = "auto"; askQ.style.height = Math.min(askQ.scrollHeight, 140) + "px"; });
+  async function applyAction(i, j, skip) {
+    try {
+      const d = await api("/api/ask/apply", { method: "POST", body: { msg: i, action: j, skip: !!skip } });
+      S.ask.chat = d.chat;
+      if (d.client) { // a window preference: apply it here
+        S.prefs[d.client.key] = d.client.value; savePrefs(); applyTheme();
+        $$('input[name="notify"]').forEach((r) => (r.checked = r.value === S.prefs.notify));
+        $("#sound").checked = !!S.prefs.sound; $("#ring").checked = S.prefs.ring !== false;
+      }
+      renderAsk(); loadReminders(); loadList({ quiet: true }); if (S.selected) refreshDetail();
+    } catch (ex) { toast(ex.message); loadAsk(); }
+  }
+  $("#ask-side").addEventListener("click", () => toggleAsk(askBox.hidden));
+  $("#ask-close").addEventListener("click", () => { toggleAsk(false); $("#ask-side").focus(); });
+  $("#ask-clear").addEventListener("click", async () => { try { S.ask.chat = (await api("/api/ask/clear", { method: "POST" })).chat; renderAsk(); } catch {} });
+
+  // ── notes the AI uses + quiet minutes (in Tempo & AI) ──
+  async function renderNotes() {
+    let notes = []; try { notes = (await api("/api/notes")).notes; } catch {}
+    $("#notes-list").replaceChildren(...(notes.length ? notes.map((n) => el("li", {},
+      el("span", { dir: "auto", text: n.text }),
+      el("button", { type: "button", class: "btn btn-ghost btn-s", "aria-label": `Remove note: ${n.text}`, onclick: async () => { await api(`/api/notes/${n.id}/delete`, { method: "POST" }).catch(() => {}); renderNotes(); } }, "Remove")))
+      : [el("li", { class: "notes-empty", text: "No notes yet." })]));
+    if (document.activeElement !== $("#quiet-min")) $("#quiet-min").value = S.me?.prefs?.quietMinutes || 2;
+  }
+  $("#notes-form").addEventListener("submit", async (e) => {
+    e.preventDefault(); const t = $("#notes-text").value.trim(); if (!t) return $("#notes-text").focus();
+    try { await api("/api/notes", { method: "POST", body: { text: t } }); $("#notes-text").value = ""; renderNotes(); } catch (ex) { toast(ex.message); }
+  });
+  $("#quiet-min").addEventListener("change", async (e) => {
+    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { quietMinutes: Number(e.target.value) } }); toast(`Chats are summarised after ${S.me.prefs.quietMinutes} quiet minute${S.me.prefs.quietMinutes === 1 ? "" : "s"}.`); }
+    catch (ex) { toast(ex.message); e.target.value = S.me?.prefs?.quietMinutes || 2; }
   });
 
   // ── required update ──
@@ -594,11 +707,11 @@
     prog.hidden = !["downloading", "installing"].includes(u.status);
     const pct = Math.round((u.progress || 0) * 100);
     $("#up-bar").style.width = pct + "%"; prog.setAttribute("aria-valuenow", String(pct));
-    if (u.status === "downloading") { go.disabled = true; go.textContent = `Downloading… ${pct}%`; $("#up-lead").textContent = "Downloading the new version. Keep teamdot open."; }
-    else if (u.status === "installing") { go.disabled = true; go.textContent = "Restarting teamdot…"; $("#up-lead").textContent = "Installing. teamdot will close and open again by itself in a few seconds."; }
+    if (u.status === "downloading") { go.disabled = true; go.textContent = `Downloading… ${pct}%`; $("#up-lead").textContent = "Downloading the new version. Keep jdot open."; }
+    else if (u.status === "installing") { go.disabled = true; go.textContent = "Restarting jdot…"; $("#up-lead").textContent = "Installing. jdot will close and open again by itself in a few seconds."; }
     else {
       go.disabled = false; go.textContent = u.status === "error" ? "Try again" : "Update to new version";
-      $("#up-lead").textContent = `teamdot ${u.latest} is ready. You need to update to keep using teamdot. It takes about a minute, and teamdot restarts by itself.`;
+      $("#up-lead").textContent = `jdot ${u.latest} is ready. You need to update to keep using jdot. It takes about a minute, and jdot restarts by itself.`;
     }
     if (!was) go.focus();
   }
@@ -614,6 +727,8 @@
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
     if (e.key === "/" && !typing && !$("#app").hidden) { e.preventDefault(); $("#q").focus(); }
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j" && !$("#app").hidden) { e.preventDefault(); toggleAsk(askBox.hidden); }
+    if (e.key === "Escape" && !askBox.hidden && (document.activeElement === askQ || askBox.contains(document.activeElement))) { toggleAsk(false); $("#ask-side").focus(); return; }
     if (e.key === "Escape") {
       if (!menu.hidden) { toggleMenu(false); meBtn.focus(); }
       else if (isNarrow() && $("#app").dataset.view === "detail" && !typing) goBack();

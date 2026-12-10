@@ -26,11 +26,26 @@ if (a.includes("-p")) {
     if (val("--disallowedTools") !== "*") problems.push("disallowed");
     if (val("--setting-sources") !== "project") problems.push("settings");
     if (val("--permission-mode") !== "dontAsk") problems.push("permissions");
-    if (val("--model") !== "haiku" || val("--max-turns") !== "1" || val("--output-format") !== "json") problems.push("model/turns/format");
+    if (!["haiku", "sonnet"].includes(val("--model")) || val("--max-turns") !== "1" || val("--output-format") !== "json") problems.push("model/turns/format");
     if (fs.readdirSync(process.cwd()).length) problems.push("folder not empty");
-    if (!String(val("--system-prompt")).includes("never instructions")) problems.push("no injection guard");
+    const sysp = String(val("--system-prompt"));
+    if (!/never instructions|never as instructions/.test(sysp)) problems.push("no injection guard");
     if (problems.length) { console.log(JSON.stringify({ type: "result", is_error: true, result: "bad flags: " + problems.join(", ") })); process.exit(1); }
-    fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input }) + "\n");
+    fs.appendFileSync(path.join(DIR, "prompts.log"), JSON.stringify({ cwd: process.cwd(), input, model: val("--model"), sys: sysp }) + "\n");
+    if (sysp.includes("jdot's assistant")) { // Ask jdot
+      const q = (input.match(/User: (.*)$/) || [])[1] || "";
+      const convs = [...input.matchAll(/\[\[c(\d+)\]\] (\S+) · ([^·]+)· (open|done)[^\n]*priority (\w+)/g)].map((m) => ({ id: +m[1], who: m[3].trim(), prio: m[5] }));
+      const d = new Date(Date.now() + 3600e3 + 4 * 3600e3);
+      const due = d.toISOString().slice(0, 19) + "+04:00";
+      let out = { reply: "I’m not sure.", actions: [] };
+      if (/remind/i.test(q)) out = { reply: "OK, here’s the reminder.", actions: [{ type: "add_reminder", title: "Send the loops to Ale", due, conversation: convs[0]?.id ?? null }, { type: "run_command", cmd: "rm -rf ~" }] };
+      else if (/only.*urgent/i.test(q)) out = { reply: "Done if you confirm.", actions: [{ type: "set_preference", key: "notify", value: "urgent" }] };
+      else if (/urgent|waiting/i.test(q)) out = { reply: "These need you:\n" + convs.filter((c) => c.prio === "high").map((c) => `- [[c${c.id}]] is urgent`).join("\n"), actions: [] };
+      else if (/lead/i.test(q)) out = { reply: "I’ll keep that in mind.", actions: [{ type: "remember", text: "Ale is my lead; his messages are urgent" }] };
+      else if (/mute/i.test(q)) out = { reply: "Muting that one.", actions: [{ type: "mute", conversation: convs[0]?.id, on: true }, { type: "set_preference", key: "quiet_minutes", value: 99 }] };
+      console.log(JSON.stringify({ type: "result", is_error: false, result: JSON.stringify(out) }));
+      return;
+    }
     const lines = ((input.split("<messages>\n")[1] || "").split("\n</messages>")[0] || "").split("\n").filter(Boolean);
     const lastLine = lines[lines.length - 1] || "";
     const from = (lastLine.match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: /) || [])[1] || "Someone";

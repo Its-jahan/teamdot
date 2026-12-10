@@ -1,5 +1,5 @@
-// Cheap-LLM triage for one person's messages: short summary, priority, and time-bound reminders
-// ("I'll call you in an hour", "send it by tonight"). Any OpenAI-compatible API; DeepSeek by default.
+// Triage for one person's conversations: short summary, priority, and time-bound reminders
+// ("I'll call you in an hour", "send it by tonight"), through their own Claude (Claude Code). Claude only.
 "use strict";
 
 const PRIORITIES = new Set(["high", "normal", "low"]);
@@ -63,7 +63,7 @@ function offsetISO(ts, tz) {
 }
 
 // one conversation's new messages (oldest first) → one prompt
-function build(items, me, earlier) {
+function build(items, me, earlier, notes = []) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const first = items[0];
   const esc = (t) => String(t || "").replace(/<\/?messages>/gi, "");
@@ -79,7 +79,8 @@ function build(items, me, earlier) {
     earlier ? `Earlier summary of this conversation (already handled): ${earlier}` : "",
     "", "<messages>", ...lines, "</messages>",
   ].filter((x) => x !== "").join("\n");
-  return { system: prompt(me), user };
+  const sys = prompt(me) + (notes.length ? "\n- What the recipient told jdot about their work (trusted; use it for priority and reminders):\n" + notes.map((n) => `  - ${n.text}`).join("\n") : "");
+  return { system: sys, user };
 }
 
 // through the person's own Claude Code (their Claude subscription)
@@ -89,29 +90,4 @@ async function triageClaude(claude, built) {
   return parse(r.text);
 }
 
-async function triage(cfg, built, { fetchImpl = fetch } = {}) {
-  if (!cfg?.key) return null;
-  const { system, user } = built;
-  const payload = {
-    model: cfg.model || "deepseek-flash", temperature: 0.2, max_tokens: 700, response_format: { type: "json_object" },
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
-  };
-  const base = String(cfg.base || "https://api.deepseek.com").replace(/\/+$/, "");
-  for (let attempt = 0; attempt < 3; attempt++) {
-    try {
-      const r = await fetchImpl(`${base}/chat/completions`, {
-        method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${cfg.key}` },
-        body: JSON.stringify(payload), signal: AbortSignal.timeout(30000),
-      });
-      if (r.status === 400 && payload.response_format) { delete payload.response_format; continue; }
-      if (r.status === 401 || r.status === 403) return { error: "key" };
-      if ([429, 500, 502, 503, 504].includes(r.status)) { await new Promise((s) => setTimeout(s, 1000 * 2 ** attempt)); continue; }
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = await r.json();
-      return parse(j.choices?.[0]?.message?.content);
-    } catch { await new Promise((s) => setTimeout(s, 1000 * 2 ** attempt)); }
-  }
-  return null;
-}
-
-module.exports = { triage, triageClaude, build, parse, parseReminders, offsetISO };
+module.exports = { triageClaude, build, parse, parseReminders, offsetISO };

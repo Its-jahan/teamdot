@@ -1,4 +1,4 @@
-// Put the teamdot icon and version info into teamdot.exe (pure JS, no Wine needed).
+// Put the jdot icon and version info into jdot.exe (pure JS, no Wine needed).
 const mod = (p) => new URL(`../app/node_modules/${p}`, import.meta.url).href;
 const ResEdit = await import(mod("resedit/dist/index.js"));
 const PELibrary = await import(mod("pe-library/dist/index.js"));
@@ -13,7 +13,7 @@ ResEdit.Resource.IconGroupEntry.replaceIconsForResource(res.entries, target.id, 
 const vi = ResEdit.Resource.VersionInfo.fromEntries(res.entries)[0];
 const [a, b, c] = version.split(".").map(Number);
 vi.setFileVersion(a, b, c, 0, 1033); vi.setProductVersion(a, b, c, 0, 1033);
-vi.setStringValues({ lang: 1033, codepage: 1200 }, { FileDescription: "teamdot", ProductName: "teamdot", CompanyName: "teamdot", OriginalFilename: "teamdot.exe", InternalName: "teamdot", LegalCopyright: "teamdot" });
+vi.setStringValues({ lang: 1033, codepage: 1200 }, { FileDescription: "jdot", ProductName: "jdot", CompanyName: "jdot", OriginalFilename: "jdot.exe", InternalName: "jdot", LegalCopyright: "jdot" });
 vi.outputToResourceEntries(res.entries);
 res.outputResource(exe);
 fs.writeFileSync(exePath, Buffer.from(exe.generate()));

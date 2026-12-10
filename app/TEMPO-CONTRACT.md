@@ -1,12 +1,14 @@
-# What teamdot needs from Tempo
+# What jdot needs from Tempo
 
-teamdot 2 runs only on each person's computer. Nothing runs on a teamdot server, and there's no bot key or database. Each person signs in to Tempo with their own Google account, and teamdot reads only that person's events through that sign-in. teamdot only reads from Tempo and never writes anything back.
+> Live since 10 Dec 2026 (Ale): same paths as below. Access tokens last 24 h, and the refresh token changes on every refresh (jdot keeps the new one and never refreshes twice at once). Event ids look like `tg:<n>` and `figma:<id>`. `/me` returns `telegram_linked` instead of `telegram_username`. Telegram and Figma only for now; Plane later.
 
-The paths below are what teamdot calls by default. If Tempo uses different paths, they can be changed in `config.json` without a new build.
+jdot 2 runs only on each person's computer. Nothing runs on a jdot server, and there's no bot key or database. Each person signs in to Tempo with their own Google account, and jdot reads only that person's events through that sign-in. jdot only reads from Tempo and never writes anything back.
+
+The paths below are what jdot calls by default. If Tempo uses different paths, they can be changed in `config.json` without a new build.
 
 ## 1. Sign in from a local app (OAuth 2 + PKCE, loopback redirect)
 
-teamdot opens this page in the person's normal browser:
+jdot opens this page in the person's normal browser:
 
 ```
 GET https://tempo.blazing.market/api/local/authorize
@@ -24,7 +26,7 @@ Tempo signs the person in with Google, as it does for Dots, and then redirects t
 http://127.0.0.1:<port>/auth/callback?code=<one-time code>&state=<same state>
 ```
 
-teamdot exchanges the code for a token:
+jdot exchanges the code for a token:
 
 ```
 POST /api/local/token   (JSON)
@@ -39,7 +41,7 @@ POST /api/local/token
 
 The token only needs read access to that person's own events.
 
-A simpler form also works: if Tempo redirects back with `?access_token=...&state=...` instead of a code, teamdot accepts it. For testing before the sign-in flow exists, a person can also paste a token into teamdot.
+A simpler form also works: if Tempo redirects back with `?access_token=...&state=...` instead of a code, jdot accepts it. For testing before the sign-in flow exists, a person can also paste a token into jdot.
 
 ## 2. Who am I
 
@@ -50,7 +52,7 @@ GET /api/local/me        Authorization: Bearer <token>
 
 ## 3. Read my events (no public URL needed)
 
-teamdot polls this endpoint. If Tempo holds the request open for up to `wait` seconds when there's nothing new (long polling), new messages show up instantly. If it answers straight away, teamdot asks again every 10 seconds.
+jdot polls this endpoint. If Tempo holds the request open for up to `wait` seconds when there's nothing new (long polling), new messages show up instantly. If it answers straight away, jdot asks again every 10 seconds.
 
 ```
 GET /api/local/events?after=<cursor>&limit=100&wait=25        Authorization: Bearer <token>
@@ -80,7 +82,7 @@ One event (only `id` is strictly required; everything else is shown if present):
 ```
 
 - `chat.type` (or `is_group: true/false`) decides whether the message shows as **Direct** or as a group message.
-- `outgoing: true` marks messages the person sent themselves. teamdot skips them.
+- `outgoing: true` marks messages the person sent themselves. jdot skips them.
 - For Figma, `file: { "name": ... }` can replace `chat`. For Plane, `project` can replace it. Both are shown as the place.
-- If Tempo already has a `summary` and `priority` (`high` | `normal` | `low`), teamdot uses them instead of its own AI.
-- A 401 response tells teamdot the sign-in expired. teamdot tries the refresh token first, then asks the person to sign in again.
+- If Tempo already has a `summary` and `priority` (`high` | `normal` | `low`), jdot uses them instead of its own AI.
+- A 401 response tells jdot the sign-in expired. jdot tries the refresh token first, then asks the person to sign in again.

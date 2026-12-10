@@ -19,10 +19,15 @@ async function until(fn, ms = 8000) { const t = Date.now(); while (Date.now() - 
 let mock;
 function startMock() { mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore" }); return sleep(500); }
 
+const FC = "/tmp/fake-claude-e2e", FCBIN = "/tmp/fc-bin-e2e/claude";
+function installFakeClaude() {
+  for (const d of [FC, path.dirname(FCBIN)]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d, { recursive: true }); }
+  fs.copyFileSync(path.join(__dirname, "fake-claude.js"), FCBIN); fs.chmodSync(FCBIN, 0o755); fs.writeFileSync(path.join(FC, "logged-in"), "1");
+}
 async function launch() {
   const app = await _electron.launch({
     executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2" },
+    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: FCBIN, FAKE_CLAUDE_DIR: FC },
   });
   // record desktop notifications from the main process
   await app.evaluate(({ Notification }) => { global.__notes = []; Notification.isSupported = () => true; const show = Notification.prototype.show; Notification.prototype.show = function () { global.__notes.push({ title: this.title, body: this.body, silent: this.silent }); return show.call(this); }; });
@@ -35,7 +40,7 @@ const notes = (app) => app.evaluate(() => global.__notes.splice(0));
 const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textContent));
 
 (async () => {
-  fs.rmSync(DATA, { recursive: true, force: true }); fs.mkdirSync(SHOTS, { recursive: true });
+  fs.rmSync(DATA, { recursive: true, force: true }); fs.mkdirSync(SHOTS, { recursive: true }); installFakeClaude();
   await startMock();
   let { app, win } = await launch();
 
@@ -79,21 +84,18 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   ok(await until(() => win.isVisible('.d-actions a:has-text("Open in Figma")')), "detail has Open in Figma link");
   await win.screenshot({ path: `${SHOTS}/02-inbox-dark.png` });
 
-  console.log("AI key + automatic reminder that rings");
+  console.log("Connect Claude after the first messages arrived (Ale's first-login bug)");
+  ok((await win.evaluate(() => fetch("/api/items?view=all").then((r) => r.json()))).items.every((i) => i.priority === "unknown"), "before Claude: messages have no summary");
   await win.click("#open-accounts");
-  await win.click("#ai-key-box > summary");
-  await win.click(".ai-adv summary");
-  await win.fill("#ai-base", MOCK + "/v1");
-  await win.fill("#ai-model", "mock");
-  await win.fill("#ai-key", "sk-test");
+  ok(await until(async () => (await win.textContent("#cl-go")) === "Use Claude"), "Claude Code found, signed in → offers Use Claude");
+  ok(!(await win.$("#ai-key")) && !(await win.$("#ai-key-box")), "no API key / DeepSeek option any more");
   await win.screenshot({ path: `${SHOTS}/03-settings-dark.png` });
-  await win.click("#ai-save");
-  ok(await until(async () => (await win.textContent("#ai-hint")).includes("Saved")), "AI key saved");
-  const aiFile = fs.readFileSync(path.join(DATA, "ai.bin"), "utf8");
-  ok(!fs.readFileSync(path.join(DATA, "config.json"), "utf8").includes("sk-test"), "key is not in config.json");
+  await win.click("#cl-go");
+  ok(await until(async () => (await win.textContent("#cl-status")).includes("Connected to Claude")), "Claude on");
   await win.keyboard.press("Escape");
+  ok(await until(async () => (await rows(win)).filter((t) => t.includes("Claude: ")).length === 4, 15000), "the earlier messages get summarized once Claude is connected", JSON.stringify(await rows(win)));
   await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { type: "private", title: "Ale" }, sender: { name: "Ale" }, text: "Jahan I'll call you in 6 seconds" } });
-  ok(await until(async () => (await rows(win)).some((t) => t.includes("Ale says"))), "message gets an AI summary", JSON.stringify(await win.evaluate(() => fetch("/api/items?view=all").then((r) => r.json()))).slice(0, 1500) + JSON.stringify(await get("/mock/log")));
+  ok(await until(async () => (await rows(win)).some((t) => t.includes("Ale") && t.includes("2 messages"))), "one card per conversation: Ale's card now says 2 messages", JSON.stringify(await rows(win)));
   ok(await until(async () => (await win.textContent("#rem-count")) === "1"), "reminder created automatically");
   ok(await until(() => win.isVisible("#alarm"), 15000), "alarm rings on time");
   ok((await win.textContent("#alarm-title")).includes("Ale will call you"), "alarm title says who");
@@ -103,19 +105,32 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   const snoozed = await (await win.evaluate(() => fetch("/api/reminders").then((r) => r.json()))).reminders;
   ok(snoozed.length === 1 && snoozed[0].fire_at > Date.now() / 1000 + 500, "snoozed for 10 minutes");
 
+  console.log("A busy urgent chat is one card, not one per message");
+  for (let k = 1; k <= 6; k++) await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 55, type: "private", title: "Mahsa" }, sender: { name: "Mahsa" }, text: `urgent: banner problem ${k}` } });
+  await win.click('.tab[data-view="urgent"]');
+  ok(await until(async () => { const r = await rows(win); return r.length === 1 && r[0].includes("6 messages") && r[0].includes("Urgent"); }, 15000), "Urgent shows ONE card with 6 messages", JSON.stringify(await rows(win)));
+  await win.click("#list .row");
+  ok(await until(async () => (await win.$$("#detail .thread .msg")).length === 6), "the card opens the whole conversation");
+  ok((await win.$$eval("#detail .thread .msg-body", (b) => b.map((x) => x.textContent))).join("|").includes("banner problem 6"), "newest message is in the thread");
+  await win.screenshot({ path: `${SHOTS}/08-conversation-dark.png` });
+  await win.click('.d-actions button:has-text("Done")');
+  ok(await until(async () => (await rows(win)).length === 0), "Done closes the whole conversation");
+  ok((await win.evaluate(() => fetch("/api/items?view=done").then((r) => r.json()))).items.some((i) => i.sender === "Mahsa" && i.count === 6), "all 6 messages are in Done");
+  await win.click('.tab[data-view="open"]'); await sleep(300);
+
   console.log("Restart keeps everything, no duplicates");
   await app.close();
   ({ app, win } = await launch());
   ok(await until(() => win.isVisible("#app")), "still signed in after restart");
   await sleep(2500);
   const after = await rows(win);
-  ok(after.length === 5, "same 5 messages, nothing duplicated", JSON.stringify(after));
+  ok(after.length === 4, "same 4 conversations, nothing duplicated", JSON.stringify(after));
   ok((await notes(app)).length === 0, "no repeat notifications after restart");
 
   console.log("Expired token refreshes silently");
   await get("/mock/expire");
   await post("/mock/push", { user: "jahan", event: { source: "plane", project: "DSG", sender: { name: "Ale" }, title: "DSG-91", text: "comment: looks good" } });
-  ok(await until(async () => (await rows(win)).some((t) => t.includes("Ale says: comment"))), "after token expiry, refresh token keeps it live");
+  ok(await until(async () => (await rows(win)).some((t) => t.includes("Claude: Ale (1 msg) wants comment"))), "after token expiry, refresh token keeps it live");
 
   console.log("Tempo offline and back");
   mock.kill(); await sleep(300);
