@@ -1,0 +1,134 @@
+/* jdot motion — one small system, used everywhere.
+   Only transform / opacity / clip-path animate (cheap on the GPU); colours ease. All of it is turned off for
+   people who ask their computer to reduce motion (bottom of the file). */
+:root {
+  --ease-out: cubic-bezier(.22, 1, .36, 1);       /* things arriving */
+  --ease-in: cubic-bezier(.55, 0, 1, .45);        /* things leaving */
+  --ease-io: cubic-bezier(.65, 0, .35, 1);        /* things moving across */
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1); /* small confirmations */
+  --d1: 120ms; --d2: 200ms; --d3: 320ms; --d4: 520ms;
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes rise-sm { from { opacity: 0; transform: translateY(4px); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: scale(.92); } }
+@keyframes bump { 40% { transform: scale(1.35); } }
+@keyframes slide-in-right { from { opacity: 0; transform: translateX(18px); } }
+@keyframes breathe { 50% { box-shadow: 0 0 0 6px transparent; } }
+@keyframes halo { from { box-shadow: 0 0 0 0 var(--crit-bg), 0 24px 64px #0006; } to { box-shadow: 0 0 0 18px transparent, 0 24px 64px #0006; } }
+@keyframes burst { from { opacity: .7; transform: scale(.6); } to { opacity: 0; transform: scale(1.9); } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes strike { from { background-size: 0 1.5px; } }
+@keyframes check-draw { from { stroke-dashoffset: 24; } }
+
+/* ── everything you can press: colour eases in, presses give a little ── */
+.btn, .tab, .row, .chip-btn, .conv-link, .req-check, .link, button.conn, .chip, .me-btn, .pill, .input, textarea {
+  transition: background-color var(--d2) var(--ease-out), color var(--d2) var(--ease-out), border-color var(--d2) var(--ease-out),
+    box-shadow var(--d2) var(--ease-out), opacity var(--d2) var(--ease-out), transform var(--d1) var(--ease-out);
+}
+.btn:active:not(:disabled), .chip-btn:active, .req-check:active, .conv-link:active, .me-btn:active { transform: scale(.96); }
+.row:active { transform: scale(.993); }
+.tab .icon { transition: color var(--d2) var(--ease-out), transform var(--d3) var(--ease-spring); }
+.tab:hover .icon { transform: scale(1.08); }
+.tab:active .icon { transform: scale(.92); }
+:focus-visible { transition: outline-offset var(--d1) var(--ease-out); }
+
+/* ── sidebar: the selected-tab highlight slides to the new tab ── */
+.tabs { position: relative; }
+.tabs .tab { position: relative; z-index: 1; }
+.tab-ind { position: absolute; left: 0; right: 0; top: 0; height: 37px; border-radius: var(--radius-12); background: var(--surface-active);
+  z-index: 0; pointer-events: none; transition: transform var(--d3) var(--ease-out), height var(--d3) var(--ease-out); }
+.tabs.has-ind .tab[aria-pressed="true"] { background: transparent; }
+.tabs.has-ind .tab[aria-pressed="true"]:hover { background: var(--surface-hover); }
+
+/* counts change with a small bump */
+.count.bump, #rem-count.bump { display: inline-block; animation: bump var(--d3) var(--ease-spring); }
+
+/* ── first open: the three panels come in one after another ── */
+.app.enter .side { animation: rise var(--d4) var(--ease-out) both; }
+.app.enter .topbar { animation: rise var(--d4) var(--ease-out) 60ms both; }
+.app.enter .list-pane { animation: rise var(--d4) var(--ease-out) 110ms both; }
+.app.enter .detail-pane { animation: rise var(--d4) var(--ease-out) 160ms both; }
+.login:not([hidden]) .login-card { animation: rise var(--d4) var(--ease-out) both; }
+.login .brand-mark { animation: pop var(--d4) var(--ease-spring) 120ms both; }
+
+/* ── list rows: arrive in a short cascade; new messages slide in; reordering glides (JS, FLIP) ── */
+.row.enter { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 24ms); }
+.row.fresh { animation: fresh 2.4s var(--ease-out), slide-in-right var(--d3) var(--ease-out); }
+.row.fresh.unread .row-sender::before { animation: pop var(--d3) var(--ease-spring) 120ms both; }
+.row .bar { transition: background-color var(--d3) var(--ease-out), transform var(--d3) var(--ease-out); transform-origin: center; }
+.skeleton { animation: shimmer 1.2s infinite linear, fade var(--d3) var(--ease-out); }
+
+/* ── detail: the new conversation or person settles in, card by card ── */
+.detail-inner.enter > * { animation: rise var(--d3) var(--ease-out) both; animation-delay: calc(var(--i, 0) * 45ms); }
+.thread .msg { transition: background-color var(--d2); }
+.composer:not([hidden]) { animation: fade var(--d3) var(--ease-out); }
+@media (max-width: 760px) {
+  .app[data-view="detail"] .detail-pane { animation: slide-in-right var(--d3) var(--ease-out); }
+  .app[data-view="list"] .list-pane { animation: fade var(--d2) var(--ease-out); }
+}
+
+/* ── dialogs open and close smoothly (Tempo & AI, reminders, alarm) ── */
+dialog { opacity: 0; transform: translateY(10px) scale(.97);
+  transition: opacity var(--d2) var(--ease-out), transform var(--d3) var(--ease-out), overlay var(--d2) allow-discrete, display var(--d2) allow-discrete; }
+dialog[open] { opacity: 1; transform: none; }
+@starting-style { dialog[open] { opacity: 0; transform: translateY(10px) scale(.97); } }
+dialog::backdrop { opacity: 0; transition: opacity var(--d2) var(--ease-out), overlay var(--d2) allow-discrete, display var(--d2) allow-discrete; }
+dialog[open]::backdrop { opacity: 1; }
+@starting-style { dialog[open]::backdrop { opacity: 0; } }
+dialog#alarm[open] { animation: halo 1.4s var(--ease-out) infinite; }
+
+/* ── Ask jdot: slides in; bubbles pop; proposed actions follow; Done confirms ── */
+.ask { transition: opacity var(--d2) var(--ease-out), transform var(--d3) var(--ease-out), display var(--d3) allow-discrete; transform-origin: right center; }
+.ask[hidden] { opacity: 0; transform: translateX(20px) scale(.98); }
+@starting-style { .ask:not([hidden]) { opacity: 0; transform: translateX(20px) scale(.98); } }
+.bubble.new { animation: pop var(--d3) var(--ease-spring) both; transform-origin: bottom left; }
+.bubble.me.new { transform-origin: bottom right; }
+.bubble.new .act { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(140ms + var(--i, 0) * 70ms); }
+.act { transition: opacity var(--d2), border-color var(--d2), background-color var(--d2); }
+.act-state.just { animation: pop var(--d3) var(--ease-spring); }
+.act[data-state="applied"] { border-color: var(--good-bg); }
+.ask-suggest .chip-btn { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(80ms + var(--i, 0) * 50ms); }
+.ask-send:not(:disabled):hover { transform: translateY(-1px); }
+
+/* ── toasts and banners ── */
+.toast { transition: opacity var(--d2) var(--ease-out), transform var(--d3) var(--ease-out); }
+@starting-style { .toast { opacity: 0; transform: translateY(12px) scale(.96); } }
+.toast.out { opacity: 0; transform: translateY(8px) scale(.97); transition-timing-function: var(--ease-in); }
+.banner:not([hidden]) { animation: rise-sm var(--d3) var(--ease-out); }
+
+/* ── status pill: the green dot breathes while live ── */
+.conn[data-state="live"]::before { animation: breathe 2.8s var(--ease-io) infinite; }
+.conn::before { transition: background-color var(--d3), box-shadow var(--d3); }
+
+/* ── People: ticking a request ── */
+.req { transition: opacity var(--d3) var(--ease-out), transform var(--d3) var(--ease-out); }
+.req-text { background: linear-gradient(currentColor, currentColor) no-repeat 0 55% / 0 1.5px; }
+.req.completing .req-text { background-size: 100% 1.5px; transition: background-size var(--d3) var(--ease-out), color var(--d3); color: var(--muted); }
+.req.completing .req-check { background: var(--good-bg); border-color: transparent; transform: scale(1.08); }
+.req.completing { opacity: .55; }
+.good-mark { position: relative; }
+.good-card.celebrate { animation: rise var(--d4) var(--ease-out) both; }
+.good-card.celebrate .good-mark { animation: pop var(--d4) var(--ease-spring) 120ms both; }
+.good-card.celebrate .good-mark::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--good); animation: burst 900ms var(--ease-out) 260ms both; pointer-events: none; }
+
+/* ── required update ── */
+.update-screen:not([hidden]) { animation: fade var(--d3) var(--ease-out); }
+.update-screen:not([hidden]) .update-card { animation: rise var(--d4) var(--ease-out) 60ms both; }
+.progress span { background-image: linear-gradient(90deg, transparent 0, #ffffff40 50%, transparent 100%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+
+/* ── composer, menu, settings pieces ── */
+.menu:not([hidden]) { animation: rise-sm var(--d2) var(--ease-out); transform-origin: top right; }
+.chip.prio { transition: background-color var(--d3), color var(--d3); }
+
+/* ── theme switch: circular reveal from the button (View Transitions; JS sets the origin) ── */
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+::view-transition-new(root) { z-index: 2; }
+
+/* ── people who prefer less motion get none of the above ── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important; transition-delay: 0ms !important; scroll-behavior: auto !important; }
+  dialog#alarm[open] { animation: none; }
+}

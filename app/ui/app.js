@@ -29,7 +29,16 @@
     desk?.setTheme?.(t);
     $$("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.themeSet === t)));
   }
-  $$("[data-theme-set]").forEach((b) => b.addEventListener("click", () => { S.prefs.theme = b.dataset.themeSet; savePrefs(); applyTheme(); }));
+  $$("[data-theme-set]").forEach((b) => b.addEventListener("click", () => {
+    if (S.prefs.theme === b.dataset.themeSet || (!S.prefs.theme && b.dataset.themeSet === "dark")) return;
+    const change = () => { S.prefs.theme = b.dataset.themeSet; savePrefs(); applyTheme(); };
+    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return change();
+    const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+    document.startViewTransition(change).ready.then(() => document.documentElement.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 560, easing: "cubic-bezier(.65, 0, .35, 1)", pseudoElement: "::view-transition-new(root)" })).catch(() => {});
+  }));
 
   // ── api (the app's own local server) ──
   async function api(path, opts = {}) {
@@ -72,11 +81,51 @@
   }
   function toast(text, action) {
     const t = el("div", { class: "toast", role: "status" }, el("span", { text }));
-    if (action) t.append(el("button", { type: "button", text: action.label, onclick: () => { action.run(); t.remove(); } }));
+    const out = () => { if (t._gone) return; t._gone = true; if (calm()) return t.remove(); t.classList.add("out"); setTimeout(() => t.remove(), 220); };
+    if (action) t.append(el("button", { type: "button", text: action.label, onclick: () => { action.run(); out(); } }));
     $("#toasts").append(t);
-    setTimeout(() => t.remove(), action ? 7000 : 3500);
+    setTimeout(out, action ? 7000 : 3500);
   }
   const isNarrow = () => matchMedia("(max-width: 760px)").matches;
+
+  // ── motion helpers (everything is skipped when the computer asks for reduced motion) ──
+  const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const EASE = "cubic-bezier(.22, 1, .36, 1)";
+  // play a CSS entrance once: add the class, give children a cascade index, clean up afterwards
+  function enter(node, cls = "enter", kids = false, ms = 900) {
+    if (!node || calm()) return;
+    if (kids) [...node.children].forEach((c, i) => c.style.setProperty("--i", Math.min(i, 10)));
+    node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls);
+    clearTimeout(node._enterT); node._enterT = setTimeout(() => node.classList.remove(cls), ms);
+  }
+  // FLIP: rows that moved glide from where they were; new rows rise in
+  function flip(container, keyAttr, before, freshKey) {
+    if (calm() || !before) return;
+    container.querySelectorAll(".row").forEach((r) => {
+      const k = r.dataset[keyAttr], old = before.get(k);
+      if (old == null) { if (k !== String(freshKey)) r.animate([{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE }); return; }
+      const dy = old - r.getBoundingClientRect().top;
+      if (Math.abs(dy) > 1) r.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 360, easing: EASE });
+    });
+  }
+  const rowTops = (container, keyAttr) => new Map([...container.querySelectorAll(".row")].map((r) => [r.dataset[keyAttr], r.getBoundingClientRect().top]));
+  // the sidebar highlight slides to the selected tab
+  const tabs = $(".tabs"), tabInd = el("span", { class: "tab-ind", "aria-hidden": "true" });
+  tabs.prepend(tabInd); tabs.classList.add("has-ind");
+  function moveTabInd(instant) {
+    const t = $('.tabs .tab[aria-pressed="true"]'); if (!t) return;
+    if (instant || calm()) tabInd.style.transition = "none";
+    tabInd.style.transform = `translateY(${t.offsetTop}px)`; tabInd.style.height = `${t.offsetHeight}px`;
+    if (instant || calm()) { void tabInd.offsetWidth; tabInd.style.transition = ""; }
+  }
+  addEventListener("resize", () => moveTabInd(true));
+  addEventListener("focus", () => moveTabInd(true)); // the window may have opened hidden (at login), so measure again
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) moveTabInd(true); });
+  // a number that changed gets a small bump
+  function setCount(node, n) {
+    const txt = n ? String(n) : "";
+    if (node.textContent !== txt) { node.textContent = txt; if (txt && !calm()) { node.classList.remove("bump"); void node.offsetWidth; node.classList.add("bump"); } }
+  }
   // "Group name" for groups, "Direct" for private chats; Figma file / Plane project when there's no chat
   // the priority chip only means something once AI is on (or Tempo sent one)
   const prioChip = (p) => (p === "unknown" && (!S.me?.ai?.provider || S.me.ai.provider === "off")) ? null : el("span", { class: "chip prio", dataset: { p }, text: PRIO[p] || p });
@@ -116,7 +165,9 @@
     startStream();
     renderUpdate(S.me.update);
     if (!S.me.signedIn) { showLogin(S.me.status?.error || ""); return; }
+    const firstShow = $("#app").hidden;
     $("#login").hidden = true; $("#app").hidden = false;
+    if (firstShow) { enter($("#app"), "enter", false, 1100); requestAnimationFrame(() => moveTabInd(true)); }
     const name = S.me.user?.name || "You";
     $("#me-name").textContent = name; $("#me-avatar").textContent = initial(name);
     $$('input[name="notify"]').forEach((r) => (r.checked = r.value === S.prefs.notify));
@@ -129,6 +180,7 @@
 
   // ── list ──
   async function loadList({ quiet } = {}) {
+    S.listMotion = quiet ? "flip" : "enter";
     if (S.view === "people") return loadPeople({ quiet });
     if (!quiet) { S.loading = true; renderList(); }
     try {
@@ -140,7 +192,7 @@
     $("#list-sub").textContent = S.items.length ? `${S.items.length} conversation${S.items.length === 1 ? "" : "s"}` : "";
   }
   function renderCounts() {
-    for (const k of ["open", "urgent", "direct", "comments", "people"]) { const n = S.counts[k] || 0; $(`.count[data-c="${k}"]`).textContent = n ? String(n) : ""; }
+    for (const k of ["open", "urgent", "direct", "comments", "people"]) setCount($(`.count[data-c="${k}"]`), S.counts[k] || 0);
     const unread = S.counts.unread || 0;
     document.title = unread ? `(${unread}) jdot` : "jdot";
     desk?.setBadge?.(unread);
@@ -156,6 +208,7 @@
   function renderList(freshId) {
     const ul = $("#list");
     const focusedId = document.activeElement?.closest?.("#list .row")?.dataset.id;
+    const before = S.listMotion === "flip" ? rowTops(ul, "id") : null;
     ul.replaceChildren();
     if (S.loading && !S.items.length) { for (let i = 0; i < 6; i++) ul.append(el("li", { class: "skeleton", "aria-hidden": "true" })); return; }
     if (!S.items.length) {
@@ -186,6 +239,8 @@
             !it.read && p !== "low" && el("span", { class: "sr-only", text: "Unread" }))));
       ul.append(el("li", {}, btn));
     }
+    if (S.listMotion === "enter" && !calm()) { [...ul.querySelectorAll(".row")].forEach((r, i) => { r.style.setProperty("--i", Math.min(i, 12)); r.classList.add("enter"); }); S.listMotion = "flip"; }
+    else flip(ul, "id", before, freshId);
     if (focusedId) $(`#list .row[data-id="${focusedId}"]`)?.focus();
   }
   function rowKeys(e) {
@@ -200,6 +255,7 @@
   $$(".tabs .tab").forEach((t) => t.addEventListener("click", () => {
     S.view = t.dataset.view; showViewName();
     $$(".tabs .tab").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
+    moveTabInd();
     S.items = []; S.person = null;
     if (S.view === "people" || S.detailKind === "person") { S.selected = null; S.detail = null; S.detailKind = null; showDetailEmpty(); }
     loadList();
@@ -218,7 +274,9 @@
     if (S.person) loadPerson(S.person, { keep: true });
   }
   function renderPeople() {
-    const ul = $("#list"); ul.replaceChildren();
+    const ul = $("#list");
+    const before = S.listMotion === "flip" ? rowTops(ul, "person") : null;
+    ul.replaceChildren();
     const q = S.q.toLowerCase();
     const list = (S.people || []).filter((p) => !q || p.name.toLowerCase().includes(q));
     $("#list-sub").textContent = list.length ? `${list.length} ${list.length === 1 ? "person" : "people"}` : "";
@@ -238,6 +296,8 @@
             p.done ? el("span", { class: "chip", text: `${p.done} done` }) : null)));
       ul.append(el("li", {}, btn));
     }
+    if (S.listMotion === "enter" && !calm()) { [...ul.querySelectorAll(".row")].forEach((r, i) => { r.style.setProperty("--i", Math.min(i, 12)); r.classList.add("enter"); }); S.listMotion = "flip"; }
+    else flip(ul, "person", before);
   }
   async function loadPerson(name, { keep } = {}) {
     S.person = name; S.detailKind = "person"; S.selected = null;
@@ -255,7 +315,11 @@
   function renderPerson(d, keep) {
     const reqRow = (r, open) => el("li", { class: "req" + (open ? "" : " done") },
       el("button", { type: "button", class: "req-check", role: "checkbox", "aria-checked": String(!open), "aria-label": open ? `Mark done: ${r.text}` : `Mark not done: ${r.text}`,
-        onclick: async () => { try { const nd = await api(`/api/requests/${r.id}`, { method: "POST", body: { status: open ? "done" : "open" } }); renderPerson(nd, true); loadPeople({ quiet: true }); } catch { toast("That didn’t work. Try again."); } } },
+        onclick: async (e) => {
+          const li = e.currentTarget.closest(".req");
+          if (open && !calm()) { li.classList.add("completing"); await new Promise((r2) => setTimeout(r2, 320)); }
+          try { const nd = await api(`/api/requests/${r.id}`, { method: "POST", body: { status: open ? "done" : "open" } }); renderPerson(nd, true); loadPeople({ quiet: true }); }
+          catch { li.classList.remove("completing"); toast("That didn’t work. Try again."); } } },
         open ? "" : icon("i-check")),
       el("div", { class: "req-body" },
         el("p", { class: "req-text", dir: "auto", text: r.text }),
@@ -267,10 +331,13 @@
         el("div", { class: "person-head" }, el("span", { class: "p-avatar big", "aria-hidden": "true", text: initial(d.name) }),
           el("div", {}, el("h2", { tabindex: "-1", dir: "auto", text: d.name }),
             el("p", { class: "d-meta-text", text: d.open.length ? `${d.open.length} thing${d.open.length === 1 ? "" : "s"} waiting on you` : "Nothing pending" })))))];
+    if (d.open.length && S.goodShown === d.name) S.goodShown = null;
     if (d.open.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: `What ${d.name.split(/\s+/)[0]} asked for` }), el("ul", { class: "reqs" }, d.open.map((r) => reqRow(r, true)))));
     else {
       const aiOn = S.me?.ai?.provider === "claude";
-      parts.push(el("div", { class: "card good-card" },
+      // celebrate only when it turns good (not on every live refresh)
+      const celebrate = S.goodShown !== d.name; S.goodShown = d.name;
+      parts.push(el("div", { class: "card good-card" + (celebrate ? " celebrate" : "") },
         el("div", { class: "good-mark", "aria-hidden": "true" }, icon("i-check")),
         el("div", {}, el("p", { class: "good-title", text: `You’re good to go with ${d.name.split(/\s+/)[0]}` }),
           el("p", { class: "good-sub", text: aiOn ? `Nothing ${d.name.split(/\s+/)[0]} asked for is pending.` : "Nothing found — connect Claude so jdot can pick out what people ask you for." }),
@@ -283,7 +350,7 @@
         el("p", { class: "req-meta" }, `${w.where} · ${ago(w.created)}`, el("button", { type: "button", class: "link", onclick: () => select(w.id) }, "Open chat"))))))));
     if (d.done.length) parts.push(el("details", { class: "card done-card" }, el("summary", { class: "card-label", text: `Done in the last 2 weeks (${d.done.length})` }), el("ul", { class: "reqs" }, d.done.map((r) => reqRow(r, false)))));
     $("#detail").replaceChildren(...parts);
-    if (!keep) { $("#detail-scroll").scrollTop = 0; if (isNarrow()) $("#detail h2")?.focus(); }
+    if (!keep) { $("#detail-scroll").scrollTop = 0; enter($("#detail"), "enter", true); if (isNarrow()) $("#detail h2")?.focus(); }
   }
   let qTimer;
   $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = e.target.value.trim(); S.view === "people" ? renderPeople() : loadList(); }, 250); });
@@ -303,7 +370,7 @@
     const row = $(`#list .row[data-id="${id}"]`);
     if (row && row.classList.contains("unread")) { row.classList.remove("unread"); loadList({ quiet: true }); }
     const it = S.items.find((x) => x.id === id); if (it) it.read = 1;
-    renderDetail(); setupComposer();
+    renderDetail(); setupComposer(); enter($("#detail"), "enter", true);
     $("#detail-scroll").scrollTop = 0;
     if (!keepFocus && isNarrow()) $("#detail h2")?.focus();
   }
@@ -525,8 +592,7 @@
   async function loadReminders() {
     try { S.reminders = (await api("/api/reminders")).reminders; } catch { return; }
     const n = S.reminders.length;
-    $("#rem-count").textContent = n ? String(n) : "";
-    $("#rem-side-count").textContent = n ? String(n) : "";
+    setCount($("#rem-count"), n); setCount($("#rem-side-count"), n);
     $("#rem-btn").setAttribute("aria-label", n ? `Reminders, ${n} upcoming` : "Reminders");
     if ($("#reminders").open) renderReminderList();
   }
@@ -673,9 +739,9 @@
     askBox.hidden = !open;
     $("#ask-side").setAttribute("aria-expanded", String(open));
     $("#ask-side").setAttribute("aria-pressed", String(open));
-    if (open) { loadAsk(); askQ.focus(); }
+    if (open) { loadAsk(true); askQ.focus(); }
   }
-  async function loadAsk() { try { const d = await api("/api/ask"); S.ask.chat = d.chat; S.ask.ready = d.ready; S.ask.busy = d.busy; renderAsk(); } catch {} }
+  async function loadAsk(opening) { try { const d = await api("/api/ask"); if (opening) S.ask.shown = d.chat.length; S.ask.chat = d.chat; S.ask.ready = d.ready; S.ask.busy = d.busy; renderAsk(); } catch {} }
   const PREF_TEXT = {
     notify: { all: "Notify me about every message", urgent: "Notify me only about urgent messages", off: "Turn notifications off" },
     sound: { true: "Turn the urgent sound on", false: "Turn the urgent sound off" },
@@ -714,20 +780,22 @@
     } else if (!S.ask.chat.length) {
       log.append(el("div", { class: "ask-empty" },
         el("p", { text: "Ask about your chats and tasks, set reminders, tell jdot what matters to you, or change how it works." }),
-        el("div", { class: "ask-suggest" }, SUGGEST.map((q) => el("button", { type: "button", class: "chip-btn", dir: "auto", onclick: () => { askQ.value = q; $("#ask-form").requestSubmit(); } }, q)))));
+        el("div", { class: "ask-suggest" }, SUGGEST.map((q, i) => el("button", { type: "button", class: "chip-btn", dir: "auto", style: `--i:${i}`, onclick: () => { askQ.value = q; $("#ask-form").requestSubmit(); } }, q)))));
     }
     S.ask.chat.forEach((c, i) => {
-      if (c.role === "user") return log.append(el("div", { class: "bubble me", dir: "auto", text: c.text }));
-      if (c.role === "error") return log.append(el("div", { class: "bubble err", role: "alert", text: c.text }));
-      const acts = (c.actions || []).map((a, j) => el("div", { class: "act", dataset: { state: a.state } },
+      const isNew = i >= (S.ask.shown ?? 0) ? " new" : "";
+      if (c.role === "user") return log.append(el("div", { class: "bubble me" + isNew, dir: "auto", text: c.text }));
+      if (c.role === "error") return log.append(el("div", { class: "bubble err" + isNew, role: "alert", text: c.text }));
+      const acts = (c.actions || []).map((a, j) => el("div", { class: "act", dataset: { state: a.state }, style: `--i:${j}` },
         el("div", { class: "act-text" }, actionText(a)),
         a.state === "proposed"
           ? el("div", { class: "act-btns" },
               el("button", { type: "button", class: "btn btn-primary btn-s", onclick: () => applyAction(i, j) }, a.type === "add_reminder" ? "Add" : "Apply"),
               el("button", { type: "button", class: "btn btn-ghost btn-s", onclick: () => applyAction(i, j, true) }, "Skip"))
-          : el("span", { class: "act-state", text: a.state === "applied" ? "✓ Done" : "Skipped" })));
-      log.append(el("div", { class: "bubble bot" }, el("div", { class: "bot-text", dir: "auto" }, richText(c.text, c.refs)), acts.length > 0 && el("div", { class: "acts" }, acts)));
+          : el("span", { class: "act-state" + (S.ask.just === `${i}:${j}` ? " just" : ""), text: a.state === "applied" ? "✓ Done" : "Skipped" })));
+      log.append(el("div", { class: "bubble bot" + isNew }, el("div", { class: "bot-text", dir: "auto" }, richText(c.text, c.refs)), acts.length > 0 && el("div", { class: "acts" }, acts)));
     });
+    S.ask.shown = S.ask.chat.length;
     if (S.ask.busy) log.append(el("div", { class: "bubble bot typing", "aria-label": "jdot is thinking" }, el("span"), el("span"), el("span")));
     $("#ask-send").disabled = S.ask.busy || !S.ask.ready; askQ.disabled = !S.ask.ready;
     log.scrollTop = log.scrollHeight;
@@ -747,7 +815,7 @@
   async function applyAction(i, j, skip) {
     try {
       const d = await api("/api/ask/apply", { method: "POST", body: { msg: i, action: j, skip: !!skip } });
-      S.ask.chat = d.chat;
+      S.ask.chat = d.chat; S.ask.just = `${i}:${j}`; setTimeout(() => { S.ask.just = null; }, 600);
       if (d.client) { // a window preference: apply it here
         S.prefs[d.client.key] = d.client.value; savePrefs(); applyTheme();
         $$('input[name="notify"]').forEach((r) => (r.checked = r.value === S.prefs.notify));
