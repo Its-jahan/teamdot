@@ -94,7 +94,8 @@ const settings = {
       projects: Array.isArray(c.plane?.projects) ? c.plane.projects.map(String) : ["DSG", "DES", "IRANVIDEOS"],
     } };
   },
-  set({ ai, prefs }) {
+  set({ ai, prefs, plane }) {
+    if (plane) writeConfig({ plane: { ...(readConfig().plane || {}), ...plane } });
     if (ai) writeConfig({ ai: { provider: ai.provider === "claude" ? "claude" : "off" } });
     if (prefs) writeConfig({ prefs: { ...(readConfig().prefs || {}), ...prefs } });
   },

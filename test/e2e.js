@@ -27,7 +27,7 @@ function installFakeClaude() {
 async function launch() {
   const app = await _electron.launch({
     executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: FCBIN, FAKE_CLAUDE_DIR: FC },
+    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: FCBIN, FAKE_CLAUDE_DIR: FC },
   });
   // record desktop notifications from the main process
   await app.evaluate(({ Notification }) => { global.__notes = []; Notification.isSupported = () => true; const show = Notification.prototype.show; Notification.prototype.show = function () { global.__notes.push({ title: this.title, body: this.body, silent: this.silent }); return show.call(this); }; });

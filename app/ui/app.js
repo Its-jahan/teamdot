@@ -148,6 +148,8 @@
     return el("span", { class: "faces", "aria-hidden": "true" }, list.slice(0, max).map((n) => el("span", { class: "face", title: n, text: initial(n) })),
       list.length > max && el("span", { class: "face more", text: `+${list.length - max}` }));
   }
+  // Persian summaries read right to left even when they start with a Latin name (Amir, DSG-66…)
+  const sumDir = () => (S.me?.prefs?.summaryLang === "fa" ? "rtl" : "auto");
   // Plane task ids in a summary link to the task
   const planeUrl = (id) => { const p = S.me?.plane || {}; return `${p.base || "https://plane.blazingbros.io"}/${encodeURIComponent(p.workspace || "blazing")}/browse/${encodeURIComponent(id)}/`; };
   function withTasks(text, tasks) {
@@ -218,6 +220,7 @@
     setStatus(S.me.status);
     await loadList();
     loadReminders();
+    if (!S.me.onboarded && onbBox.hidden) { try { S.people = (await api("/api/people")).people; } catch {} openOnboarding(false); }
   }
 
   // ── list ──
@@ -278,8 +281,8 @@
           el("span", { class: "row-top" },
             el("span", { class: "row-sender", dir: "auto", text: convTitle(it) }),
             el("time", { class: "row-time", text: ago(it.created), datetime: new Date(it.created * 1000).toISOString() })),
-          el("span", { class: "row-headline", dir: "auto", text: it.headline || it.summary || it.subject || it.body }),
-          it.headline && it.summary && el("span", { class: "row-summary", dir: "auto", text: it.summary }),
+          el("span", { class: "row-headline", dir: it.headline || it.summary ? sumDir() : "auto", text: it.headline || it.summary || it.subject || it.body }),
+          it.headline && it.summary && el("span", { class: "row-summary", dir: sumDir(), text: it.summary }),
           el("span", { class: "row-meta" },
             prioChip(p),
             el("span", { class: "chip src", dataset: { s: it.source }, text: srcLabel(it.source) }),
@@ -472,9 +475,9 @@
       el("div", { class: "sum-top" },
         el("p", { class: "card-label" }, icon("i-spark"), "Summary"),
         el("span", { class: "chip why-chip" + (d.is_group && !d.for_me ? " not-me" : "") }, icon(d.is_group ? "i-at" : "i-user"), why)),
-      el("h3", { class: "sum-headline", dir: "auto" }, withTasks(d.headline || d.summary, d.tasks)),
-      d.headline && el("p", { class: "sum-text", dir: "auto" }, withTasks(d.summary, d.tasks)),
-      d.points?.length > 0 && el("ul", { class: "sum-points" }, d.points.map((x) => el("li", { dir: "auto" }, withTasks(x, d.tasks)))),
+      el("h3", { class: "sum-headline", dir: sumDir() }, withTasks(d.headline || d.summary, d.tasks)),
+      d.headline && el("p", { class: "sum-text", dir: sumDir() }, withTasks(d.summary, d.tasks)),
+      d.points?.length > 0 && el("ul", { class: "sum-points" }, d.points.map((x) => el("li", { dir: sumDir() }, withTasks(x, d.tasks)))),
       d.tasks?.length > 0 && el("div", { class: "sum-tasks" }, d.tasks.map((id) => el("a", { class: "task-chip", href: planeUrl(id), target: "_blank", rel: "noopener", title: T("Open {id} in Plane", { id }) }, icon("i-ext"), id))),
       d.updating && el("p", { class: "sum-updating", role: "status" }, el("span", { class: "sum-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), "New messages. The summary updates once the chat is quiet."),
       el("div", { class: "sum-foot" }, faces(d.people, 5),
@@ -489,7 +492,7 @@
     return el("section", { class: "card shot-card", "aria-label": "Where the comment points" },
       el("p", { class: "card-label" }, icon("i-pin"), "Where it points"),
       d.url && /^https?:\/\//.test(d.url) ? el("a", { class: "shot-link", href: d.url, target: "_blank", rel: "noopener", title: "Open in Figma" }, frame) : frame,
-      d.target && el("p", { class: "shot-target", dir: "auto" }, withTasks(d.target, d.tasks)));
+      d.target && el("p", { class: "shot-target", dir: sumDir() }, withTasks(d.target, d.tasks)));
   }
   // what people asked of you in this chat (also on the People page)
   function askedCard(d) {
@@ -578,14 +581,14 @@
     es.addEventListener("hello", (e) => { const me = JSON.parse(e.data); if (S.me && S.me.signedIn && me.signedIn) { loadList({ quiet: true }); if (S.selected) refreshDetail(); } setStatus(me.status); });
     es.addEventListener("status", (e) => { setStatus(JSON.parse(e.data)); if (!askBox.hidden) loadAsk(); });
     es.addEventListener("ask", (e) => { S.ask.busy = JSON.parse(e.data).busy; if (!askBox.hidden && !S.ask.busy) loadAsk(); });
-    es.addEventListener("claude", (e) => { if (S.me) S.me.claude = JSON.parse(e.data); if (dlg.open) renderClaude(); });
+    es.addEventListener("claude", (e) => { if (S.me) S.me.claude = JSON.parse(e.data); if (dlg.open) renderClaude(); onbClaude(); });
     es.addEventListener("update", (e) => { const u = JSON.parse(e.data); if (S.me) S.me.update = u; renderUpdate(u); });
     es.addEventListener("auth", (e) => { const a = JSON.parse(e.data); if (a.signedIn !== !!S.me?.signedIn) boot(); });
     es.addEventListener("item", (e) => onItemEvent(JSON.parse(e.data)));
     es.addEventListener("triaged", (e) => { const d = JSON.parse(e.data); onItemEvent(d); if (d.notify) maybeNotify(d); });
     es.addEventListener("escalate", (e) => { const d = JSON.parse(e.data); onItemEvent(d); maybeNotify(d, true); });
     es.addEventListener("people", () => { if (S.view === "people") loadPeople({ quiet: true }); else loadList({ quiet: true }); });
-    es.addEventListener("names", () => { if (dlg.open) renderNames(); });
+    es.addEventListener("names", () => { if (dlg.open) renderNames(); if (!onbBox.hidden && onb.step === "names") api("/api/names").then((d) => { onb.names = d.names; renderOnb(); }).catch(() => {}); });
     es.addEventListener("reminders", () => { loadReminders(); if (S.selected) refreshDetail(); });
     es.addEventListener("reminder", (e) => { const r = JSON.parse(e.data); showAlarm(r); loadReminders(); });
     es.addEventListener("reminder_closed", (e) => { closeAlarm(JSON.parse(e.data).id); loadReminders(); });
@@ -1026,6 +1029,206 @@
     }
   });
   setInterval(() => { if (!$("#app").hidden) $$("#list time.row-time").forEach((t) => { const it = S.items.find((x) => x.id === +t.closest(".row").dataset.id); if (it) t.textContent = ago(it.created); }); }, 60000);
+
+  // ── first-run setup: language, Claude, names, a few questions, notifications, look — with a live preview ──
+  const ONB_STEPS = ["lang", "claude", "names", "work", "notify", "look", "done"];
+  const ONB_LABEL = { lang: "Language", claude: "Claude", names: "Your names", work: "Your work", notify: "Notifications", look: "Look", done: "Done" };
+  const URGENT_OPTS = ["Deadlines today", "Production or payment problems", "Calls and meetings", "Anything my lead asks", "Figma comments on my files"];
+  const SAMPLE = {
+    en: { headline: "Banner sizes for the WoW sale", summary: "Amir needs you to check the 1080×1920 sizes before tonight.", points: ["Mahsa finished the 1:1 statics", "Deadline: tonight 21:00", "Task: IRANVIDEOS-101"] },
+    fa: { headline: "سایز بنرهای فروش WoW", summary: "Amir می‌خواهد سایزهای ۱۰۸۰×۱۹۲۰ را تا امشب چک کنی.", points: ["Mahsa استاتیک‌های ۱:۱ را تمام کرد", "ددلاین: امشب ۲۱:۰۰", "تسک: IRANVIDEOS-101"] },
+  };
+  const onb = { step: "lang", lead: "", urgent: new Set(["Deadlines today", "Production or payment problems"]), projects: null, extra: "", wantClaude: false, names: [] };
+  const onbBox = $("#onb");
+  function onbSave() { try { sessionStorage.setItem("td_onb", JSON.stringify({ ...onb, urgent: [...onb.urgent] })); } catch {} }
+  function onbLoad() { try { const d = JSON.parse(sessionStorage.getItem("td_onb") || "null"); if (d) Object.assign(onb, d, { urgent: new Set(d.urgent || []) }); } catch {} }
+  function openOnboarding(fresh) {
+    if (fresh) { try { sessionStorage.removeItem("td_onb"); } catch {} onb.step = "lang"; } else onbLoad();
+    if (!onb.projects) onb.projects = [...(S.me?.plane?.projects || ["DSG", "DES", "IRANVIDEOS"])];
+    onbBox.hidden = false; document.body.classList.add("onb-open");
+    renderOnb(true);
+    api("/api/claude/status", { method: "POST" }).then((c) => { if (S.me) { S.me.claude = c; if (onb.step === "claude") renderOnb(); } }).catch(() => {});
+  }
+  function onbGo(step) { onb.step = step; onbSave(); renderOnb(true); }
+  const sumLang = () => S.me?.prefs?.summaryLang || "en";
+  function choice(name, value, current, label, sub, onPick) {
+    return el("button", { type: "button", class: "onb-choice", role: "radio", "aria-checked": String(value === current), dataset: { [name]: value }, onclick: () => onPick(value) },
+      el("span", { class: "onb-radio", "aria-hidden": "true" }), el("span", {}, el("strong", { text: label }), sub && el("span", { class: "onb-sub", text: sub })));
+  }
+  function toggle(label, on, onFlip, attrs = {}) {
+    return el("button", { type: "button", class: "onb-tag", "aria-pressed": String(on), ...attrs, onclick: onFlip }, on && icon("i-check"), label);
+  }
+  function renderOnb(entering) {
+    const i = ONB_STEPS.indexOf(onb.step);
+    $("#onb-steps").replaceChildren(...ONB_STEPS.slice(0, -1).map((s, k) => el("li", { class: k < i ? "done" : k === i ? "now" : "", "aria-current": k === i ? "step" : null, title: T(ONB_LABEL[s]) }, el("span", { class: "sr-only", text: T(ONB_LABEL[s]) }))));
+    $("#onb-back").hidden = i === 0; $("#onb-skip").hidden = onb.step === "done";
+    $("#onb-later").hidden = onb.step !== "claude";
+    $("#onb-next").textContent = onb.step === "done" ? T("Open jdot") : T("Continue");
+    const body = $("#onb-body"), b = [];
+    const h = (title, lead) => { if (onb.step !== "done") b.push(el("p", { class: "onb-kicker", text: T("Step {n} of {m}", { n: i + 1, m: ONB_STEPS.length - 1 }) })); b.push(el("h2", { id: "onb-title", tabindex: "-1", text: T(title) })); if (lead) b.push(el("p", { class: "onb-lead", text: T(lead) })); };
+    if (onb.step === "lang") {
+      h("Welcome to jdot", "Let’s set it up for you. It takes about a minute, and you can change everything later in Tempo & AI.");
+      b.push(el("p", { class: "onb-q", text: T("App language") }), el("div", { class: "onb-choices two", role: "radiogroup" },
+        choice("appLang", "en", LANG, "English", T("Menus and buttons in English"), pickAppLang), choice("appLang", "fa", LANG, "فارسی", "منوها و دکمه‌ها فارسی، راست‌چین", pickAppLang)));
+      b.push(el("p", { class: "onb-q", text: T("Summary language") }), el("div", { class: "onb-choices two", role: "radiogroup" },
+        choice("sumLang", "en", sumLang(), "English", T("Summaries in English"), pickSumLang), choice("sumLang", "fa", sumLang(), "فارسی", "خلاصه‌ها فارسی", pickSumLang)));
+    } else if (onb.step === "claude") {
+      h("Connect your Claude", "jdot reads each chat with your own Claude and gives you a short summary, what’s urgent and reminders for times people mention. Your chats never go to any other AI service.");
+      const c = S.me?.claude || {}, on = S.me?.ai?.provider === "claude" && c.loggedIn;
+      const st = on ? ["ok", T("✓ Connected to Claude{who}. New messages are summarized with your plan.", { who: c.email ? ` (${c.email})` : "" })]
+        : c.step === "installing" ? ["", T("Installing Claude Code from Anthropic. This takes a minute or two…")]
+        : c.step === "login" ? ["", T("A Terminal window opened and your browser is showing Claude’s sign-in page. Sign in there, then come back. This updates by itself.")]
+        : c.step === "error" ? ["err", c.error || T("That didn’t work. Try again.")]
+        : c.step === "checking" ? ["", T("Checking Claude Code on this computer…")]
+        : ["", c.loggedIn ? T("Claude Code is signed in on this computer{who}.", { who: c.email ? ` (${c.email})` : "" }) : c.installed ? T("Claude Code is installed but not signed in.") : T("Claude Code isn’t installed yet. jdot installs it for you.")];
+      b.push(el("div", { class: "onb-claude" },
+        el("ul", { class: "onb-facts" }, ["Uses your own Claude plan (Pro or higher)", "You sign in on Claude’s own page; jdot never sees your login", "Claude only reads and answers: no tools, no files, nothing else on your computer"].map((x) => el("li", {}, icon("i-check"), T(x)))),
+        el("p", { class: "cl-status " + st[0], role: "status", text: st[1] }),
+        !on && el("button", { type: "button", class: "btn btn-primary", id: "onb-claude-go", disabled: ["installing", "login", "checking"].includes(c.step) || null, onclick: async () => {
+          onb.wantClaude = true; onbSave();
+          try { if (c.loggedIn) { S.me = await api("/api/settings/ai", { method: "POST", body: { provider: "claude" } }); renderOnb(); } else await claudeSetup(); } catch { toast(T("That didn’t work. Try again.")); }
+        } }, c.loggedIn ? T("Use Claude") : T("Connect Claude"))));
+    } else if (onb.step === "names") {
+      h("What do people call you?", "A group message reaches Open when it replies to you, @mentions you or uses one of these names. jdot filled these in from your Tempo account; remove any that aren’t you and add nicknames.");
+      b.push(el("ul", { class: "name-chips onb-names" }, onb.names.map((n) => el("li", { class: "name-chip" }, el("span", { dir: "auto", text: n.name }),
+        el("button", { type: "button", class: "name-x", "aria-label": T("Remove {t}", { t: n.name }), onclick: async () => { try { onb.names = (await api("/api/names", { method: "POST", body: { remove: n.name } })).names; renderOnb(); } catch {} } }, "×")))));
+      const inp = el("input", { class: "input", id: "onb-name", dir: "auto", maxlength: "40", placeholder: T("Add a name…"), "aria-label": T("Add a name") });
+      b.push(el("form", { class: "names-add", onsubmit: async (e) => { e.preventDefault(); const v = inp.value.trim(); if (!v) return; try { onb.names = (await api("/api/names", { method: "POST", body: { add: v } })).names; renderOnb(); $("#onb-name")?.focus(); } catch {} } },
+        inp, el("button", { class: "btn btn-s", type: "submit" }, T("Add"))));
+      if (!onb.names.length || entering) api("/api/names").then((d) => { if (JSON.stringify(d.names) !== JSON.stringify(onb.names)) { onb.names = d.names; if (onb.step === "names") renderOnb(); } }).catch(() => {});
+    } else if (onb.step === "work") {
+      h("A few questions about your work", "Claude uses your answers when it decides what’s urgent. They’re saved as notes you can edit later.");
+      const lead = el("input", { class: "input", id: "onb-lead", dir: "auto", maxlength: "60", value: onb.lead, placeholder: T("e.g. Ale"), oninput: (e) => { onb.lead = e.target.value; onbSave(); renderOnbPreview(); } });
+      b.push(el("label", { class: "onb-q", for: "onb-lead", text: T("Who do you report to?") }), lead);
+      const ppl = (S.people || []).map((p) => p.name).filter((n) => n && n !== onb.lead).slice(0, 6);
+      if (ppl.length) b.push(el("div", { class: "onb-tags" }, ppl.map((n) => toggle(n, false, () => { onb.lead = n; onbSave(); renderOnb(); }))));
+      b.push(el("p", { class: "onb-q", text: T("What should count as urgent?") }), el("div", { class: "onb-tags" },
+        URGENT_OPTS.map((o) => toggle(T(o), onb.urgent.has(o), () => { onb.urgent.has(o) ? onb.urgent.delete(o) : onb.urgent.add(o); onbSave(); renderOnb(); }))));
+      const projIn = el("input", { class: "input onb-proj-in", maxlength: "16", placeholder: T("Add a project, e.g. DSG"), "aria-label": T("Add a Plane project") });
+      b.push(el("p", { class: "onb-q", text: T("Your Plane projects") }), el("p", { class: "onb-hint", text: T("Task ids from these (e.g. DSG-66) become links to Plane.") }),
+        el("div", { class: "onb-tags" }, onb.projects.map((p) => toggle(p, true, () => { onb.projects = onb.projects.filter((x) => x !== p); onbSave(); renderOnb(); }, { title: T("Remove {t}", { t: p }) })),
+          el("form", { class: "onb-proj", onsubmit: (e) => { e.preventDefault(); const v = projIn.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (v.length >= 2 && !onb.projects.includes(v)) { onb.projects.push(v); onbSave(); renderOnb(); $(".onb-proj-in")?.focus(); } } }, projIn)));
+      b.push(el("label", { class: "onb-q", for: "onb-extra", text: T("Anything else Claude should know? (optional)") }),
+        el("textarea", { class: "input", id: "onb-extra", dir: "auto", rows: "2", maxlength: "300", placeholder: T("e.g. DSG tasks come first; I’m off on Fridays"), oninput: (e) => { onb.extra = e.target.value; onbSave(); renderOnbPreview(); } }, onb.extra));
+    } else if (onb.step === "notify") {
+      h("Notifications", "jdot tells you when a chat that needs you has been summarized, not on every message.");
+      const pick = (v) => { S.prefs.notify = v; savePrefs(); $$('input[name="notify"]').forEach((r) => (r.checked = r.value === v)); renderOnb(); };
+      b.push(el("div", { class: "onb-choices", role: "radiogroup" },
+        choice("notify", "all", S.prefs.notify, T("Everything that needs me"), T("Direct chats, mentions and comments (not low priority)"), pick),
+        choice("notify", "urgent", S.prefs.notify, T("Only urgent"), T("Deadlines, calls, blockers"), pick),
+        choice("notify", "off", S.prefs.notify, T("Off"), T("I’ll check jdot myself"), pick)));
+      b.push(el("div", { class: "onb-tags" },
+        toggle(T("Sound for urgent messages"), !!S.prefs.sound, () => { S.prefs.sound = !S.prefs.sound; savePrefs(); $("#sound").checked = S.prefs.sound; renderOnb(); }),
+        toggle(T("Ring for reminders"), S.prefs.ring !== false, () => { S.prefs.ring = S.prefs.ring === false; savePrefs(); $("#ring").checked = S.prefs.ring; renderOnb(); })));
+      const q = S.me?.prefs?.quietMinutes || 5;
+      const out = el("output", { class: "onb-range-val", text: T("{n} min", { n: q }) });
+      b.push(el("label", { class: "onb-q", for: "onb-quiet", text: T("Summarise a group chat once it’s been quiet for") }),
+        el("div", { class: "onb-range" }, el("input", { type: "range", id: "onb-quiet", min: "1", max: "30", step: "1", value: String(q),
+          oninput: (e) => { out.textContent = T("{n} min", { n: +e.target.value }); S.me.prefs.quietMinutes = +e.target.value; renderOnbPreview(); },
+          onchange: async (e) => { try { S.me = await api("/api/settings/prefs", { method: "POST", body: { quietMinutes: +e.target.value } }); } catch {} } }), out));
+    } else if (onb.step === "look") {
+      h("Pick a look", "Dark is Tempo’s own theme. You can switch any time from the top bar.");
+      const pick = (v) => { S.prefs.theme = v; savePrefs(); applyTheme(); renderOnb(); };
+      b.push(el("div", { class: "onb-choices two", role: "radiogroup" },
+        choice("theme", "dark", S.prefs.theme || "dark", T("Dark"), T("Warm near-black, like Tempo"), pick),
+        choice("theme", "light", S.prefs.theme || "dark", T("Light"), T("Soft paper white"), pick)));
+    } else {
+      h("You’re all set", "Here’s how jdot will work for you. Everything can be changed later in Tempo & AI.");
+      const on = S.me?.ai?.provider === "claude";
+      b.push(el("ul", { class: "onb-recap" },
+        el("li", {}, icon("i-check"), T(LANG === "fa" ? "App in Persian" : "App in English"), " · ", T(sumLang() === "fa" ? "summaries in Persian" : "summaries in English")),
+        el("li", { class: on ? "" : "warn" }, icon(on ? "i-check" : "i-spark"), T(on ? "Claude connected: chats are summarized with your plan" : "Claude not connected yet: you’ll see the messages instead of summaries")),
+        el("li", {}, icon("i-check"), T("Group chats reach Open when they mention you as: {names}", { names: onb.names.map((n) => n.name).slice(0, 5).join(", ") || "—" })),
+        el("li", {}, icon("i-check"), T({ all: "Notifications for everything that needs you", urgent: "Notifications only for urgent chats", off: "Notifications off" }[S.prefs.notify] || "Notifications for everything that needs you")),
+        onbNotes().length > 0 && el("li", {}, icon("i-check"), T("Claude knows {n} things about your work", { n: onbNotes().length }))));
+    }
+    body.replaceChildren(...b.filter(Boolean));
+    if (entering) { enter(body, "enter", true, 900); body.scrollTop = 0; $("#onb-title")?.focus({ preventScroll: true }); }
+    renderOnbPreview(entering);
+  }
+  async function pickAppLang(v) {
+    if (v === LANG) return;
+    onbSave(); window.jdotSetLang?.(v);
+    try { await api("/api/settings/prefs", { method: "POST", body: { appLang: v } }); } catch {}
+    location.reload();
+  }
+  async function pickSumLang(v) {
+    try { S.me = await api("/api/settings/prefs", { method: "POST", body: { summaryLang: v } }); renderOnb(); } catch { toast(T("Couldn’t save. Try again.")); }
+  }
+  function onbNotes() {
+    const n = [];
+    if (onb.lead.trim()) n.push(`${onb.lead.trim()} is my lead; what they ask me for is urgent.`);
+    if (onb.urgent.size) n.push(`Urgent for me: ${[...onb.urgent].join(", ").toLowerCase()}.`);
+    if (onb.projects.length) n.push(`My Plane projects: ${onb.projects.join(", ")}.`);
+    if (onb.extra.trim()) n.push(onb.extra.trim());
+    return n;
+  }
+  // the preview: a sample chat card / notification that changes with each choice
+  function sampleCard(withSummary) {
+    const s = SAMPLE[sumLang()] || SAMPLE.en, me = onb.names[0]?.name || S.me?.user?.name || "you";
+    return el("div", { class: "onb-card" },
+      el("div", { class: "row-top" }, el("span", { class: "row-sender", text: "UI Team" }), el("time", { class: "row-time", text: T("just now") })),
+      withSummary ? [el("p", { class: "onb-card-h", dir: sumDir(), text: s.headline }), el("p", { class: "onb-card-s", dir: sumDir(), text: s.summary }),
+        el("ul", { class: "sum-points" }, s.points.map((x) => el("li", { dir: sumDir(), text: x })))]
+        : el("ol", { class: "onb-raw" }, [["Amir Baqian", `${me} can you check the banner sizes?`], ["Mahsa", "1:1 statics are done"], ["Amir Baqian", "need it before tonight 🙏"]].map(([w, t]) => el("li", {}, el("strong", { text: w }), el("span", { dir: "auto", text: t })))),
+      el("div", { class: "row-meta" }, el("span", { class: "chip prio", dataset: { p: "high" }, text: T("Urgent") }), el("span", { class: "chip src", dataset: { s: "telegram" }, text: "Telegram" }),
+        el("span", { class: "chip why-chip" }, icon("i-at"), T("{name} mentioned you", { name: "Amir Baqian" }))));
+  }
+  function renderOnbPreview(entering) {
+    const pv = $("#onb-preview"), p = [];
+    const cap = (t) => el("p", { class: "onb-pv-cap", text: T(t) });
+    if (onb.step === "lang" || onb.step === "look") { p.push(cap("Preview")); p.push(sampleCard(true)); }
+    else if (onb.step === "claude") {
+      const on = S.me?.ai?.provider === "claude" && S.me?.claude?.loggedIn;
+      p.push(cap(on ? "With Claude" : "Without Claude"), sampleCard(on));
+      if (!on) p.push(cap("With Claude"), el("div", { class: "onb-ghost" }, sampleCard(true)));
+    } else if (onb.step === "names") {
+      const n = onb.names[0]?.name || S.me?.user?.name || "Jahan";
+      p.push(cap("In a group chat"), el("div", { class: "onb-bubble" }, el("strong", { text: "Amir Baqian" }), el("span", { dir: "auto" }, el("mark", { text: n }), " can you check the hero?")),
+        el("div", { class: "onb-arrow", "aria-hidden": "true" }, "↓"), el("div", { class: "onb-chips" }, el("span", { class: "chip why-chip" }, icon("i-at"), T("{name} mentioned you", { name: "Amir Baqian" })), el("span", { class: "chip", text: T("→ Open") })));
+    } else if (onb.step === "work") {
+      const notes = onbNotes();
+      p.push(cap("What Claude will know"), el("ul", { class: "onb-notes" }, notes.length ? notes.map((x) => el("li", { dir: "auto", text: x })) : el("li", { class: "muted", text: T("Nothing yet") })));
+      if (onb.projects.length) p.push(cap("Plane links"), el("div", { class: "onb-chips" }, onb.projects.slice(0, 4).map((x) => el("span", { class: "chip task-chip", text: `${x}-66` }))));
+    } else if (onb.step === "notify") {
+      const s = SAMPLE[sumLang()] || SAMPLE.en, mode = S.prefs.notify;
+      p.push(cap("A notification"), mode === "off" ? el("div", { class: "onb-note off", text: T("No notifications. Chats still collect in Open.") })
+        : el("div", { class: "onb-note" }, el("span", { class: "brand-mark", "aria-hidden": "true" }, el("span")), el("div", {}, el("strong", { dir: "auto", text: `${mode === "urgent" ? T("Urgent") + " — " : ""}UI Team: ${s.headline}` }), el("span", { dir: sumDir(), text: s.summary }))));
+      const q = S.me?.prefs?.quietMinutes || 5;
+      p.push(cap("When it’s summarised"), el("div", { class: "onb-timeline" }, el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i")),
+        el("span", { class: "gap", text: T("{n} min quiet", { n: q }) }), el("span", { class: "sum" }, icon("i-spark"), T("Summary"))));
+    } else {
+      p.push(cap("Your inbox"), sampleCard(S.me?.ai?.provider === "claude"));
+    }
+    pv.replaceChildren(...p);
+    if (entering) enter(pv, "enter", true, 900);
+  }
+  $("#onb-next").addEventListener("click", async () => {
+    const i = ONB_STEPS.indexOf(onb.step);
+    if (onb.step === "work") {
+      try { await api("/api/setup-notes", { method: "POST", body: { notes: onbNotes() } }); S.me = await api("/api/settings/plane", { method: "POST", body: { projects: onb.projects } }); } catch { toast(T("Couldn’t save. Try again.")); return; }
+    }
+    if (onb.step === "done") return finishOnboarding();
+    onbGo(ONB_STEPS[i + 1]);
+  });
+  $("#onb-back").addEventListener("click", () => { const i = ONB_STEPS.indexOf(onb.step); if (i > 0) onbGo(ONB_STEPS[i - 1]); });
+  $("#onb-later").addEventListener("click", () => onbGo("names"));
+  $("#onb-skip").addEventListener("click", finishOnboarding);
+  async function finishOnboarding() {
+    try { S.me = await api("/api/onboarded", { method: "POST", body: { done: true } }); } catch {}
+    try { sessionStorage.removeItem("td_onb"); } catch {}
+    onbBox.hidden = true; document.body.classList.remove("onb-open");
+    loadList(); renderCounts();
+    toast(T("You’re all set. Chats show up here once they’re summarized."));
+  }
+  $("#acc-setup").addEventListener("click", () => { dlg.close(); openOnboarding(true); });
+  // Claude connected from the setup: switch it on straight away
+  function onbClaude() {
+    if (onbBox.hidden || onb.step !== "claude") return;
+    const c = S.me?.claude || {};
+    if (onb.wantClaude && c.loggedIn && S.me.ai.provider !== "claude") api("/api/settings/ai", { method: "POST", body: { provider: "claude" } }).then((m) => { S.me = m; renderOnb(); }).catch(() => {});
+    renderOnb();
+  }
 
   // ── a click outside a popup closes it (settings, Ask jdot). A ringing alarm and the required update stay until answered. ──
   for (const d of [$("#accounts")]) {

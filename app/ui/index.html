@@ -164,7 +164,7 @@
       <dt>Server</dt><dd id="acc-tempo-base" dir="ltr"></dd>
       <dt>jdot</dt><dd><span id="acc-version"></span> <button type="button" class="link" id="acc-update">Check for updates</button></dd>
     </dl>
-    <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button></div>
+    <div class="acc-row"><button class="btn btn-s" type="button" id="acc-sync">Sync now</button><button class="btn btn-s btn-ghost" type="button" id="acc-signout">Sign out</button><button class="btn btn-s btn-ghost" type="button" id="acc-setup">Run setup again</button></div>
   </section>
   <section class="acc">
     <h3>Language</h3>
@@ -234,6 +234,26 @@
   </div>
 </dialog>
 <!-- required update: blocks the app until it's installed -->
+<!-- first-run setup: a few steps with a live preview of what each choice does -->
+<div class="onb" id="onb" role="dialog" aria-modal="true" aria-labelledby="onb-title" hidden>
+  <div class="onb-panel glass-strong">
+    <section class="onb-main">
+      <div class="onb-top">
+        <span class="brand-mark" aria-hidden="true"><span></span></span>
+        <ol class="onb-steps" id="onb-steps" aria-label="Setup steps"></ol>
+        <button type="button" class="link onb-skip" id="onb-skip">Skip setup</button>
+      </div>
+      <div class="onb-body" id="onb-body" aria-live="polite"></div>
+      <div class="onb-foot">
+        <button type="button" class="btn" id="onb-back">Back</button>
+        <span class="spacer"></span>
+        <button type="button" class="btn btn-ghost" id="onb-later" hidden>Later</button>
+        <button type="button" class="btn btn-primary" id="onb-next">Continue</button>
+      </div>
+    </section>
+    <aside class="onb-preview" id="onb-preview" aria-label="Preview"></aside>
+  </div>
+</div>
 <div class="update-screen" id="update" role="dialog" aria-modal="true" aria-labelledby="up-title" aria-describedby="up-lead" hidden>
   <div class="update-card glass">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><span></span></span>jdot</div>

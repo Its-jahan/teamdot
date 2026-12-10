@@ -19,7 +19,7 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   fs.mkdirSync(SHOTS, { recursive: true });
   const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore" }); await sleep(600);
   const app = await _electron.launch({ executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: BIN, FAKE_CLAUDE_DIR: FC } });
+    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: BIN, FAKE_CLAUDE_DIR: FC } });
   const win = await app.firstWindow(); await win.setViewportSize({ width: 1280, height: 800 }).catch(() => {});
   await until(() => win.isVisible("#login")); await win.click("#l-start"); await until(() => win.isVisible("#app"));
   await win.click("#open-accounts"); await until(async () => (await win.textContent("#cl-go")) === "Use Claude"); await win.click("#cl-go");

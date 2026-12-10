@@ -13,7 +13,7 @@ const push = (event) => fetch(MOCK + "/mock/push", { method: "POST", headers: { 
   fs.writeFileSync(path.join(DATA, "config.json"), JSON.stringify({ ai: { provider: "claude" }, launchAtLoginSet: true }));
   const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore" }); await sleep(600);
   const app = await _electron.launch({ executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: BIN, FAKE_CLAUDE_DIR: FC } });
+    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: BIN, FAKE_CLAUDE_DIR: FC } });
   const win = await app.firstWindow(); win.setDefaultTimeout(8000); const t0 = Date.now(); const log = (m) => console.log(((Date.now() - t0) / 1000).toFixed(1), m); 
   // record with Chrome's screencast: every painted frame with its timestamp
   const cdp = await win.context().newCDPSession(win);

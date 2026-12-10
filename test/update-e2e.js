@@ -37,7 +37,7 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
   const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore", env: { ...process.env, MOCK_DL_DIR: WORK + "/dl" } });
   await sleep(600);
 
-  const env = { ...process.env, TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "jdot-linux-test.zip", TEAMDOT_UPDATE_EVERY_MS: "2000" };
+  const env = { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "jdot-linux-test.zip", TEAMDOT_UPDATE_EVERY_MS: "2000" };
   console.log("No release yet");
   let app = await _electron.launch({ executablePath: WORK + "/install/jdot", args: ["--no-sandbox"], env });
   let win = await app.firstWindow();

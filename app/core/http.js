@@ -43,6 +43,8 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
     const s = tempo.secrets.get();
     return { signedIn: tempo.signedIn, user: s?.user || null, version, status: { ...engine.state },
       ai: { provider: engine.provider() }, prefs: settings.get().prefs, plane: settings.get().plane,
+      // first-run setup is shown once per account (signing in as someone else shows it again)
+      onboarded: !!store.get("onboarded") || !!process.env.TEAMDOT_SKIP_ONBOARDING,
       claude: claude ? { ...claude.state } : null,
       tempo: { base: tempo.c.base }, update: updater ? { ...updater.state, required: updater.required } : null };
   };
@@ -190,6 +192,22 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
     if ((r = p.match(/^\/api\/items\/(\d+)\/mute$/)) && m === "POST") {
       if (!store.item(r[1])) return err(res, 404, "not found");
       store.setMuted(r[1], !!(await body(req)).on); return send(res, 200, itemOut(r[1]));
+    }
+    if (p === "/api/onboarded" && m === "POST") { const b = await body(req); store.set("onboarded", b.done !== false); return send(res, 200, meOut()); }
+    // setup answers become notes Claude uses; answering again replaces the earlier ones
+    if (p === "/api/setup-notes" && m === "POST") {
+      const b = await body(req);
+      const old = new Set(store.get("setup_notes", []));
+      store.set("notes", store.notes().filter((n) => !old.has(n.id)));
+      const ids = [];
+      for (const t of (Array.isArray(b.notes) ? b.notes : []).slice(0, 8)) { const x = String(t || "").trim(); if (x) ids.push(store.addNote(x).id); }
+      store.set("setup_notes", ids);
+      return send(res, 200, { notes: store.notes() });
+    }
+    if (p === "/api/settings/plane" && m === "POST") {
+      const b = await body(req);
+      const projects = [...new Set((Array.isArray(b.projects) ? b.projects : []).map((x) => String(x).toUpperCase().replace(/[^A-Z0-9]/g, "")).filter((x) => x.length >= 2 && x.length <= 16))].slice(0, 20);
+      settings.set({ plane: { projects } }); return send(res, 200, meOut());
     }
     // the names people call this person in group chats (filled in by jdot; the person can remove or add)
     if (p === "/api/names" && m === "GET") return send(res, 200, { names: engine.names() });

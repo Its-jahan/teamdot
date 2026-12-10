@@ -15,7 +15,7 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
 async function launch() {
   const app = await _electron.launch({
     executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2",
+    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2",
       TEAMDOT_CLAUDE_BIN: BIN, TEAMDOT_TEST_TERMINAL: "1", FAKE_CLAUDE_DIR: FC,
       TEAMDOT_CLAUDE_INSTALL: JSON.stringify(["/bin/sh", "-c", `sleep 1; mkdir -p ${path.dirname(BIN)} && cp ${path.join(__dirname, "fake-claude.js")} ${BIN} && chmod +x ${BIN}`]) },
   });
