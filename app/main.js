@@ -263,7 +263,10 @@ app.whenReady().then(async () => {
   createTray();
   powerMonitor.on("resume", () => { engine.kick(); engine.checkReminders(); updater.check(); });
   setTimeout(() => updater.check(), 3000);
-  setInterval(() => updater.check(), Number(process.env.TEAMDOT_UPDATE_EVERY_MS) || 3 * 3600e3);
+  // new versions show up within a few minutes, without reopening the app
+  setInterval(() => updater.check(), Number(process.env.TEAMDOT_UPDATE_EVERY_MS) || 5 * 60e3);
+  let lastFocusCheck = 0;
+  app.on("browser-window-focus", () => { if (Date.now() - lastFocusCheck > 60e3) { lastFocusCheck = Date.now(); updater.check(); } });
   if (IS_MAC) app.on("activate", showWindow);
 });
 app.on("before-quit", () => { quitting = true; try { engine?.store.flush(); } catch {} });

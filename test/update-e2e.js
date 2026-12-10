@@ -37,7 +37,7 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
   const mock = spawn("node", [path.join(__dirname, "mock-tempo.js")], { stdio: "ignore", env: { ...process.env, MOCK_DL_DIR: WORK + "/dl" } });
   await sleep(600);
 
-  const env = { ...process.env, TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "jdot-linux-test.zip" };
+  const env = { ...process.env, TEAMDOT_USER_DATA: WORK + "/data", TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_UPDATE_ASSET: "jdot-linux-test.zip", TEAMDOT_UPDATE_EVERY_MS: "2000" };
   console.log("No release yet");
   let app = await _electron.launch({ executablePath: WORK + "/install/jdot", args: ["--no-sandbox"], env });
   let win = await app.firstWindow();
@@ -47,14 +47,18 @@ const asarVersion = (dir) => JSON.parse(execFileSync(path.join(APP, "node_module
 
   console.log("Release 2.2.0 published");
   await post("/mock/release", { tag_name: "v2.2.0", body: "Faster sync\nNew icon", assets: [{ name: "jdot-linux-test.zip", size, browser_download_url: `${MOCK}/dl/jdot-linux-test.zip` }, { name: "jdot-mac-arm64.zip", size: 1, browser_download_url: "x" }] });
-  await win.evaluate(() => fetch("/api/update/check", { method: "POST" }));
-  ok(await until(() => win.isVisible("#update")), "update screen appears");
+  // no restart, no click: the running app finds it by itself
+  ok(await until(() => win.isVisible("#update"), 15000), "update screen pops up by itself while the app is open");
+  const st = await (await fetch(MOCK + "/mock/release-stats")).json();
   ok((await win.textContent("#up-to")) === "2.2.0" && (await win.textContent("#up-from")) === "2.1.0", "shows 2.1.0 → 2.2.0");
   ok((await win.textContent("#up-notes")).includes("Faster sync"), "shows what changed");
   ok(await win.evaluate(() => document.getElementById("login").inert && document.getElementById("app").inert), "the rest of the app can't be used");
   await win.keyboard.press("Escape");
   ok(await win.isVisible("#update"), "Esc doesn't close it");
   await win.screenshot({ path: `${SHOTS}/10-update-required.png` });
+  await sleep(4500);
+  const st2 = await (await fetch(MOCK + "/mock/release-stats")).json();
+  ok(st2.notModified > st.notModified, "repeat checks are cheap (ETag → 304 Not Modified)", JSON.stringify([st, st2]));
 
   console.log("Bad download → error + retry");
   fs.renameSync(WORK + "/dl/jdot-linux-test.zip", WORK + "/dl/hold.zip");

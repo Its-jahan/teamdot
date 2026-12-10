@@ -33,9 +33,12 @@ class Updater extends EventEmitter {
   async check() {
     if (!this.repo || this.busy || this.state.status === "downloading" || this.state.status === "installing") return this.state;
     try {
+      // ETag: when nothing changed GitHub answers 304, which is quick and doesn't count against its rate limit
       const r = await this.fetch(`${this.api}/repos/${this.repo}/releases/latest`, {
-        headers: { Accept: "application/vnd.github+json", "User-Agent": `jdot/${this.version}` }, signal: AbortSignal.timeout(20000),
+        headers: { Accept: "application/vnd.github+json", "User-Agent": `jdot/${this.version}`, ...(this.etag ? { "If-None-Match": this.etag } : {}) }, signal: AbortSignal.timeout(20000),
       });
+      if (r.status === 304) { this.set({ checked_at: Date.now() / 1000 }); return this.state; }
+      if (r.ok && r.headers.get("etag")) this.etag = r.headers.get("etag");
       if (r.status === 404) { this.set({ checked_at: Date.now() / 1000, error: "" }); return this.state; } // no release yet, or the repo isn't public
       if (!r.ok) throw new Error(`GitHub answered HTTP ${r.status}`);
       const rel = await r.json();

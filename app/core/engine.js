@@ -78,7 +78,13 @@ class Engine extends EventEmitter {
   }
 
   ingest(ev, { initial } = {}) {
-    if (!ev || ev.outgoing || this.store.hasTempo(ev.tempo_id)) return null;
+    if (!ev || ev.outgoing) return null;
+    // a Figma comment resolved in Figma closes its thread here too
+    if (ev.resolved) {
+      const known = this.store.d.items.find((i) => (ev.comment_id && i.comment_id === ev.comment_id) || i.tempo_id === ev.tempo_id);
+      if (known) { if (known.status === "open") { this.store.setConv(known.id, { status: "done", resolved: true }); this.emit("item", { id: known.id }); } return null; }
+    }
+    if (this.store.hasTempo(ev.tempo_id)) return null;
     if (!String(ev.body || ev.subject).trim()) return null;
     const fromTempo = !!(ev.priority && ev.summary);
     const hasAI = this.provider() !== "off" && !fromTempo;
@@ -147,7 +153,8 @@ class Engine extends EventEmitter {
     const last = items[items.length - 1];
     const me = this.tempo.secrets.get()?.user?.name || "";
     const earlier = this.store.get(`conv:${key}`, "");
-    const built = ai.build(items, me, earlier, this.store.notes());
+    const openReqs = this.store.requests().filter((r) => r.conv === key && r.status === "open");
+    const built = ai.build(items, me, earlier, this.store.notes(), openReqs);
     const p = this.provider();
     const t = p === "claude" ? await ai.triageClaude(this.claude, built) : null;
     const unknown = () => { for (const it of items) if (it.priority === "pending") this.store.update(it.id, { priority: "unknown" }); };
@@ -160,6 +167,12 @@ class Engine extends EventEmitter {
       for (const it of items) this.store.update(it.id, it === last ? { summary: t.summary, priority: t.priority, category: t.category } : { priority: t.priority, category: t.category });
       this.store.set(`conv:${key}`, t.summary.slice(0, 500));
       for (const r of t.reminders) this.store.addReminder({ item_id: last.id, ...r });
+      // what people asked for → the People page; and asks the new messages show are finished
+      for (const q of t.requests) {
+        const from = [...items].reverse().find((i) => i.sender.toLowerCase() === q.from.toLowerCase());
+        this.store.addRequest({ person: from ? from.sender : q.from, text: q.ask, item_id: (from || last).id, conv: key });
+      }
+      if (t.done.length) { const d = new Set(t.done.map((x) => x.toLowerCase())); this.store.closeRequests((r) => r.conv === key && d.has(r.text.toLowerCase())); }
       if (t.reminders.length) this.emit("reminders", {});
       // only an urgent conversation gets a second notification, now with the summary
       if (!quiet && t.priority === "high" && !this.store.isMuted(last)) this.emit("escalate", this.triagedEvent(last.id, true));

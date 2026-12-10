@@ -45,7 +45,12 @@ function normalizeEvent(e) {
   return {
     tempo_id: String(id),
     // which conversation it belongs to (one AI summary per conversation)
-    conv: String(pickS(e.conversation_id, e.thread_id, chat.id, e.chat_id, e.file?.key, e.file_key, e.task?.id, e.issue?.id)),
+    // Figma: one conversation per comment thread (replies point to their first comment); otherwise the chat / file / task
+    conv: String(pickS(e.conversation_id, e.thread_id,
+      /^figma/i.test(String(e.source || e.type || "")) ? pickS(e.parent_id, e.comment?.parent_id, e.comment_id, e.comment?.id) : "",
+      chat.id, e.chat_id, e.file?.key, e.file_key, e.task?.id, e.issue?.id)),
+    comment_id: String(pickS(e.comment_id, e.comment?.id)),
+    resolved: !!pick(e.resolved, e.resolved_at, e.comment?.resolved_at, e.comment?.resolved, false),
     source: source.startsWith("tele") ? "telegram" : source.startsWith("figma") ? "figma" : source.startsWith("plane") ? "plane" : source,
     sender: str(pick(e.sender, e.from, e.author, e.actor, e.user)) || "Unknown",
     place: str(pick(chat.title, chat.name, e.group, e.file, e.project, e.place, "")),

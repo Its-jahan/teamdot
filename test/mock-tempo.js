@@ -11,7 +11,7 @@ const USERS = {
 };
 const events = { jahan: [], amir: [] };  // per-person streams, exactly what Tempo would give each token
 const codes = new Map(); const tokens = new Map(); const refresh = new Map();
-let loginAs = "jahan", nextId = 1000, expireNext = false, release = null;
+let loginAs = "jahan", nextId = 1000, expireNext = false, release = null, releaseHits = 0, releaseNotModified = 0;
 const log = [];
 
 const b64url = (b) => b.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -98,7 +98,14 @@ http.createServer(async (req, res) => {
   }
   // ── GitHub releases (for the updater) ──
   if (u.pathname === "/mock/release" && req.method === "POST") { release = await body(req); return json(res, 200, { ok: true }); }
-  if (u.pathname.match(/^\/repos\/[^/]+\/[^/]+\/releases\/latest$/)) return release ? json(res, 200, release) : json(res, 404, { message: "Not Found" });
+  if (u.pathname.match(/^\/repos\/[^/]+\/[^/]+\/releases\/latest$/)) {
+    releaseHits++;
+    if (!release) return json(res, 404, { message: "Not Found" });
+    const etag = '"' + crypto.createHash("md5").update(JSON.stringify(release)).digest("hex") + '"';
+    if (req.headers["if-none-match"] === etag) { releaseNotModified++; res.writeHead(304, { ETag: etag }); return res.end(); }
+    res.writeHead(200, { "Content-Type": "application/json", ETag: etag }); return res.end(JSON.stringify(release));
+  }
+  if (u.pathname === "/mock/release-stats") return json(res, 200, { hits: releaseHits, notModified: releaseNotModified });
   if (u.pathname.startsWith("/dl/")) {
     const f = require("path").join(process.env.MOCK_DL_DIR || "/tmp", decodeURIComponent(u.pathname.slice(4)).replace(/[\\/]/g, ""));
     try { const st = require("fs").statSync(f); res.writeHead(200, { "Content-Type": "application/zip", "Content-Length": st.size }); return require("fs").createReadStream(f).pipe(res); }

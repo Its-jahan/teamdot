@@ -85,4 +85,6 @@ One event (only `id` is strictly required; everything else is shown if present):
 - `outgoing: true` marks messages the person sent themselves. jdot skips them.
 - For Figma, `file: { "name": ... }` can replace `chat`. For Plane, `project` can replace it. Both are shown as the place.
 - If Tempo already has a `summary` and `priority` (`high` | `normal` | `low`), jdot uses them instead of its own AI.
+- **Figma comment threads:** send `comment_id` and, for replies, `parent_id` (the thread's first comment). jdot shows one card per thread in **Open comments**.
+- **Resolved comments:** when a comment is resolved in Figma, send an event with the same `comment_id` and `resolved: true` (or `resolved_at`). jdot then closes that thread.
 - A 401 response tells jdot the sign-in expired. jdot tries the refresh token first, then asks the person to sign in again.

@@ -44,7 +44,8 @@ class Store {
       sender: f.sender || "", place: f.place || "", is_group: !!f.is_group, subject: f.subject || "",
       body: f.body || "", url: f.url || "", created: f.created || now, updated: now,
       summary: f.summary || "", priority: f.priority || "pending", category: f.category || "",
-      status: "open", read: 0, notes: [],
+      status: f.resolved ? "done" : "open", read: f.resolved ? 1 : 0, notes: [],
+      comment_id: f.comment_id || "", resolved: !!f.resolved,
     };
     this.d.items.push(it);
     if (it.tempo_id) this.byTempo.set(it.tempo_id, it);
@@ -106,6 +107,7 @@ class Store {
       if (view === "urgent" && !(r.status === "open" && r.priority === "high")) continue;
       if (view === "direct" && !(r.status === "open" && !r.is_group)) continue;
       if (view === "done" && r.status !== "done") continue;
+      if (view === "comments" && !(r.status === "open" && r.source === "figma")) continue;
       rows.push(r);
     }
     return rows.sort((a, b) => b.created - a.created).slice(0, 300);
@@ -121,6 +123,8 @@ class Store {
       urgent: rows.filter((r) => r.priority === "high").length,
       direct: rows.filter((r) => !r.is_group).length,
       unread: rows.filter((r) => r.unread && r.priority !== "low").length,
+      comments: rows.filter((r) => r.source === "figma").length,
+      people: new Set(this.requests().filter((r) => r.status === "open").map((r) => r.person)).size,
     };
   }
   // the whole conversation an item belongs to: card + its messages (newest 100) + reminders
@@ -137,8 +141,45 @@ class Store {
   }
   setConv(id, patch) {
     const it = this.item(id); if (!it) return;
-    for (const i of this.convItems(Store.convKey(it))) Object.assign(i, patch, { updated: Date.now() / 1000 });
+    const key = Store.convKey(it);
+    for (const i of this.convItems(key)) Object.assign(i, patch, { updated: Date.now() / 1000 });
+    if (patch.status === "done") this.closeRequests((r) => r.conv === key);
     this.save();
+  }
+
+  // ── requests: what each person asked you for (found by the AI), grouped into the People page ──
+  requests() { return this.get("requests", []); }
+  addRequest({ person, text, item_id, conv }) {
+    const list = this.requests();
+    if (list.some((r) => r.conv === conv && r.status === "open" && r.text.toLowerCase() === text.toLowerCase())) return null;
+    const r = { id: this.get("reqSeq", 0) + 1, person, text, item_id, conv, status: "open", created: Date.now() / 1000, done_at: 0 };
+    this.set("reqSeq", r.id); this.set("requests", [...list, r].slice(-2000)); return r;
+  }
+  setRequest(id, status) {
+    const list = this.requests().map((r) => (r.id === Number(id) ? { ...r, status, done_at: status === "done" ? Date.now() / 1000 : 0 } : r));
+    this.set("requests", list); return list.find((r) => r.id === Number(id));
+  }
+  closeRequests(pred) { const now = Date.now() / 1000; let n = 0; this.set("requests", this.requests().map((r) => (r.status === "open" && pred(r) ? (n++, { ...r, status: "done", done_at: now }) : r))); return n; }
+  people(me) {
+    const m = new Map();
+    const add = (name) => { const k = String(name || "").trim(); if (!k || k === "Unknown" || (me && k === me)) return null; if (!m.has(k)) m.set(k, { name: k, open: 0, done: 0, last: 0, messages: 0 }); return m.get(k); };
+    for (const it of this.d.items) { const p = add(it.sender); if (p) { p.messages++; p.last = Math.max(p.last, it.created); } }
+    for (const r of this.requests()) { const p = add(r.person); if (p) { r.status === "open" ? p.open++ : p.done++; p.last = Math.max(p.last, r.created); } }
+    return [...m.values()].sort((a, b) => (b.open > 0) - (a.open > 0) || b.last - a.last);
+  }
+  person(name) {
+    const reqs = this.requests().filter((r) => r.person === name);
+    const label = (r) => { const it = this.item(r.item_id); return it ? (it.is_group ? it.place : it.source === "telegram" ? "Direct" : it.place || it.source) : ""; };
+    const weekAgo = Date.now() / 1000 - 14 * 86400;
+    // without AI there are no extracted requests: show their open messages instead
+    const waiting = this.d.items.filter((i) => i.sender === name && i.status === "open").sort((a, b) => b.created - a.created).slice(0, 20)
+      .map((i) => ({ id: i.id, text: i.subject || i.body, created: i.created, where: i.is_group ? i.place : i.source === "telegram" ? "Direct" : i.place || i.source, source: i.source }));
+    return {
+      name,
+      open: reqs.filter((r) => r.status === "open").sort((a, b) => b.created - a.created).map((r) => ({ ...r, where: label(r) })),
+      done: reqs.filter((r) => r.status === "done" && r.done_at > weekAgo).sort((a, b) => b.done_at - a.done_at).slice(0, 30).map((r) => ({ ...r, where: label(r) })),
+      waiting,
+    };
   }
 
   // ── what the person asked jdot to remember (used by the AI), muted conversations, the Ask chat ──

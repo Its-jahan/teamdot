@@ -156,6 +156,7 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       if (a.type === "add_reminder") { store.addReminder({ item_id: a.conversation, title: a.title, kind: "followup", due: a.due, fire_at: a.due, auto: 0 }); broadcast("reminders", {}); }
       else if (a.type === "cancel_reminder") { store.setReminder(a.reminder, { status: "cancelled" }); broadcast("reminder_closed", { id: a.reminder }); }
       else if (a.type === "remember") store.addNote(a.text);
+      else if (a.type === "complete_request") { store.setRequest(a.request, "done"); broadcast("people", {}); }
       else if (a.type === "forget") store.deleteNote(a.note);
       else if (a.type === "mark_done" || a.type === "reopen") { store.setConv(a.conversation, { status: a.type === "mark_done" ? "done" : "open" }); broadcast("item", { id: a.conversation }); }
       else if (a.type === "mute") { store.setMuted(a.conversation, a.on); broadcast("item", { id: a.conversation }); }
@@ -166,6 +167,15 @@ function createServer({ uiDir, store, tempo, engine, settings, version, openExte
       entry.actions[Number(b.action)] = { ...a, state: "applied" };
       store.updateChat(Number(b.msg), { actions: entry.actions });
       return send(res, 200, { chat: store.chat(), client });
+    }
+    // ── People: what each person asked you for ──
+    if (p === "/api/people" && m === "GET") return send(res, 200, { people: store.people(tempo.secrets.get()?.user?.name || ""), counts: store.counts() });
+    if ((r = p.match(/^\/api\/people\/(.+)$/)) && m === "GET") return send(res, 200, store.person(decodeURIComponent(r[1])));
+    if ((r = p.match(/^\/api\/requests\/(\d+)$/)) && m === "POST") {
+      const { status } = await body(req);
+      if (!["open", "done"].includes(status)) return err(res, 400, "bad status");
+      const q = store.setRequest(r[1], status); if (!q) return err(res, 404, "not found");
+      broadcast("people", { person: q.person }); return send(res, 200, store.person(q.person));
     }
     // ── notes the AI uses, and muting a conversation ──
     if (p === "/api/notes" && m === "GET") return send(res, 200, { notes: store.notes() });

@@ -24,6 +24,7 @@ function system(me, tz) {
     '  {"type":"remember","text":string}  — a fact or preference the user tells you to keep (e.g. "Ale is my lead; his messages are urgent"). jdot uses these notes when it summarises and prioritises.',
     '  {"type":"forget","note":number}',
     '  {"type":"mark_done","conversation":number} / {"type":"reopen","conversation":number}',
+    '  {"type":"complete_request","request":number}  — mark something a person asked for as done (see Open requests)',
     '  {"type":"mute","conversation":number,"on":boolean}  — no notifications from that conversation',
     '  {"type":"set_preference","key":"notify","value":"all"|"urgent"|"off"} | {"key":"sound"|"ring","value":true|false} | {"key":"theme","value":"dark"|"light"} | {"key":"quiet_minutes","value":1-30}  (minutes a chat must be quiet before it is summarised)',
     "- Times: resolve relative times from 'Now' below; 'tonight' = 21:00, 'tomorrow' without a time = 10:00. Use the user's timezone " + tz + ".",
@@ -46,6 +47,10 @@ function snapshot(store, { notes, prefs, muted }) {
     if (row.summary) lines.push(`  summary: ${row.summary}`);
     for (const m of all.slice(-3)) lines.push(`  ${m.sender}: ${String(m.subject ? m.subject + " — " : "") + String(m.body).replace(/\s+/g, " ").slice(0, 280)}`);
   }
+  const reqs = store.requests().filter((r) => r.status === "open");
+  lines.push("", "Open requests (what people asked the user for, by person):");
+  if (!reqs.length) lines.push("  (none)");
+  for (const r of reqs.slice(-80)) lines.push(`  q${r.id}: ${r.person} asked: ${r.text} — ${offsetISO(r.created, tz)}${r.item_id ? ` [[c${r.item_id}]]` : ""}`);
   const rems = store.upcoming();
   lines.push("", "Upcoming reminders:");
   if (!rems.length) lines.push("  (none)");
@@ -73,6 +78,8 @@ function validate(actions, store, notes) {
       out.push({ type: t, title, due, conversation: a.conversation != null ? conv(a.conversation) : null });
     } else if (t === "cancel_reminder") {
       const r = store.reminder(Number(a.reminder)); if (r && (r.status === "scheduled" || r.status === "fired")) out.push({ type: t, reminder: r.id, title: r.title });
+    } else if (t === "complete_request") {
+      const q = store.requests().find((x) => x.id === Number(a.request) && x.status === "open"); if (q) out.push({ type: t, request: q.id, text: q.text, person: q.person });
     } else if (t === "remember") {
       const text = String(a.text || "").trim().slice(0, 300); if (text) out.push({ type: t, text });
     } else if (t === "forget") {

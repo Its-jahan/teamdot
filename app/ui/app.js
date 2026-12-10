@@ -129,6 +129,7 @@
 
   // ── list ──
   async function loadList({ quiet } = {}) {
+    if (S.view === "people") return loadPeople({ quiet });
     if (!quiet) { S.loading = true; renderList(); }
     try {
       const d = await api(`/api/items?view=${S.view}&q=${encodeURIComponent(S.q)}`);
@@ -139,7 +140,7 @@
     $("#list-sub").textContent = S.items.length ? `${S.items.length} conversation${S.items.length === 1 ? "" : "s"}` : "";
   }
   function renderCounts() {
-    for (const k of ["open", "urgent", "direct"]) { const n = S.counts[k] || 0; $(`.count[data-c="${k}"]`).textContent = n ? String(n) : ""; }
+    for (const k of ["open", "urgent", "direct", "comments", "people"]) { const n = S.counts[k] || 0; $(`.count[data-c="${k}"]`).textContent = n ? String(n) : ""; }
     const unread = S.counts.unread || 0;
     document.title = unread ? `(${unread}) jdot` : "jdot";
     desk?.setBadge?.(unread);
@@ -149,6 +150,7 @@
     urgent: ["No urgent messages", "When one arrives you’ll also get a desktop notification."],
     direct: ["Nothing direct right now", "Private chats and things aimed at you show up here. Group messages stay in Open."],
     done: ["Nothing closed yet", "Messages marked “Done” collect here."],
+    comments: ["No open comments", "Figma comments waiting on you show up here, one card per comment thread. They leave this list when you mark them Done or they’re resolved in Figma."],
     all: ["No messages yet", "Your first Telegram chat, Figma comment or Plane task from Tempo will show up here."],
   };
   function renderList(freshId) {
@@ -193,20 +195,103 @@
     const next = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
     if (next) { next.focus(); select(+next.dataset.id, { keepFocus: true }); }
   }
-  const VIEW_NAMES = { open: "Open", urgent: "Urgent", direct: "Direct", done: "Done", all: "All messages" };
+  const VIEW_NAMES = { open: "Open", urgent: "Urgent", direct: "Direct", comments: "Open comments", people: "People", done: "Done", all: "All messages" };
   function showViewName() { $("#crumb-view").textContent = VIEW_NAMES[S.view]; $("#list-title").textContent = VIEW_NAMES[S.view]; }
   $$(".tabs .tab").forEach((t) => t.addEventListener("click", () => {
     S.view = t.dataset.view; showViewName();
     $$(".tabs .tab").forEach((x) => x.setAttribute("aria-pressed", String(x === t)));
-    S.items = []; loadList();
+    S.items = []; S.person = null;
+    if (S.view === "people" || S.detailKind === "person") { S.selected = null; S.detail = null; S.detailKind = null; showDetailEmpty(); }
+    loadList();
   }));
+  function showDetailEmpty() {
+    $("#composer").hidden = true;
+    $("#detail").replaceChildren(el("div", { class: "empty" }, el("div", {}, el("strong", { text: S.view === "people" ? "Pick a person" : "Pick a conversation" }),
+      S.view === "people" ? "See everything they asked you for, and what’s still pending." : "Its summary and messages show up here.")));
+  }
+
+  // ── People: what each person asked you for ──
+  async function loadPeople({ quiet } = {}) {
+    if (!quiet) { S.loading = true; S.people = []; renderPeople(); }
+    try { const d = await api("/api/people"); S.people = d.people; S.counts = d.counts; } catch { if (!quiet) toast("Couldn’t load people. Try again."); }
+    S.loading = false; renderPeople(); renderCounts();
+    if (S.person) loadPerson(S.person, { keep: true });
+  }
+  function renderPeople() {
+    const ul = $("#list"); ul.replaceChildren();
+    const q = S.q.toLowerCase();
+    const list = (S.people || []).filter((p) => !q || p.name.toLowerCase().includes(q));
+    $("#list-sub").textContent = list.length ? `${list.length} ${list.length === 1 ? "person" : "people"}` : "";
+    if (S.loading && !list.length) { for (let i = 0; i < 5; i++) ul.append(el("li", { class: "skeleton", "aria-hidden": "true" })); return; }
+    if (!list.length) { ul.append(el("li", { class: "empty" }, el("div", {}, el("strong", { text: q ? "No one matches" : "No people yet" }), q ? `Nobody called “${S.q}”.` : "Everyone who writes to you shows up here."))); return; }
+    for (const p of list) {
+      const btn = el("button", { class: "row person-row", type: "button", "aria-current": String(S.person === p.name), dataset: { person: p.name },
+        onclick: () => loadPerson(p.name), onkeydown: (e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return; e.preventDefault();
+          const rows = $$("#list .row"), next = rows[rows.indexOf(e.currentTarget) + (e.key === "ArrowDown" ? 1 : -1)];
+          if (next) { next.focus(); loadPerson(next.dataset.person); }
+        } },
+        el("span", { class: "p-avatar", "aria-hidden": "true", text: initial(p.name) }),
+        el("span", {},
+          el("span", { class: "row-top" }, el("span", { class: "row-sender", dir: "auto", text: p.name }), p.last ? el("time", { class: "row-time", text: ago(p.last) }) : null),
+          el("span", { class: "row-meta" }, p.open ? el("span", { class: "chip pending-chip", text: `${p.open} pending` }) : el("span", { class: "chip good-chip", text: "All clear" }),
+            p.done ? el("span", { class: "chip", text: `${p.done} done` }) : null)));
+      ul.append(el("li", {}, btn));
+    }
+  }
+  async function loadPerson(name, { keep } = {}) {
+    S.person = name; S.detailKind = "person"; S.selected = null;
+    $$("#list .row").forEach((r) => r.setAttribute("aria-current", String(r.dataset.person === name)));
+    $("#app").dataset.view = "detail"; $("#composer").hidden = true;
+    let d; try { d = await api(`/api/people/${encodeURIComponent(name)}`); } catch { return; }
+    if (S.person !== name) return;
+    renderPerson(d, keep);
+  }
+  function goodToGoText(d) {
+    const first = d.name.split(/\s+/)[0];
+    const done = d.done.filter((r) => Date.now() / 1000 - r.done_at < 7 * 86400).slice(0, 8);
+    return `Hi ${first}, ${done.length ? "all done:\n" + done.map((r) => `- ${r.text}`).join("\n") + "\n" : "everything you asked for is done. "}You’re good to go 👍`;
+  }
+  function renderPerson(d, keep) {
+    const reqRow = (r, open) => el("li", { class: "req" + (open ? "" : " done") },
+      el("button", { type: "button", class: "req-check", role: "checkbox", "aria-checked": String(!open), "aria-label": open ? `Mark done: ${r.text}` : `Mark not done: ${r.text}`,
+        onclick: async () => { try { const nd = await api(`/api/requests/${r.id}`, { method: "POST", body: { status: open ? "done" : "open" } }); renderPerson(nd, true); loadPeople({ quiet: true }); } catch { toast("That didn’t work. Try again."); } } },
+        open ? "" : icon("i-check")),
+      el("div", { class: "req-body" },
+        el("p", { class: "req-text", dir: "auto", text: r.text }),
+        el("p", { class: "req-meta" }, `${r.where ? r.where + " · " : ""}${ago(open ? r.created : r.done_at)}`,
+          r.item_id ? el("button", { type: "button", class: "link", onclick: () => select(r.item_id) }, "Open chat") : null)));
+    const parts = [el("div", { class: "d-head" },
+      el("div", { class: "d-title" },
+        el("button", { class: "btn btn-ghost btn-s back", type: "button", onclick: goBack }, icon("i-back"), "Back to people"),
+        el("div", { class: "person-head" }, el("span", { class: "p-avatar big", "aria-hidden": "true", text: initial(d.name) }),
+          el("div", {}, el("h2", { tabindex: "-1", dir: "auto", text: d.name }),
+            el("p", { class: "d-meta-text", text: d.open.length ? `${d.open.length} thing${d.open.length === 1 ? "" : "s"} waiting on you` : "Nothing pending" })))))];
+    if (d.open.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: `What ${d.name.split(/\s+/)[0]} asked for` }), el("ul", { class: "reqs" }, d.open.map((r) => reqRow(r, true)))));
+    else {
+      const aiOn = S.me?.ai?.provider === "claude";
+      parts.push(el("div", { class: "card good-card" },
+        el("div", { class: "good-mark", "aria-hidden": "true" }, icon("i-check")),
+        el("div", {}, el("p", { class: "good-title", text: `You’re good to go with ${d.name.split(/\s+/)[0]}` }),
+          el("p", { class: "good-sub", text: aiOn ? `Nothing ${d.name.split(/\s+/)[0]} asked for is pending.` : "Nothing found — connect Claude so jdot can pick out what people ask you for." }),
+          el("button", { type: "button", class: "btn btn-s btn-primary", onclick: async () => {
+            try { await navigator.clipboard.writeText(goodToGoText(d)); toast("Copied. Paste it in your chat with " + d.name.split(/\s+/)[0] + "."); } catch { toast("Couldn’t copy. Try again."); }
+          } }, "Copy “you’re good to go” message"))));
+    }
+    if (!d.open.length && d.waiting.length && S.me?.ai?.provider !== "claude") parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: "Open messages" }),
+      el("ul", { class: "reqs" }, d.waiting.map((w) => el("li", { class: "req" }, el("div", { class: "req-body" }, el("p", { class: "req-text", dir: "auto", text: w.text }),
+        el("p", { class: "req-meta" }, `${w.where} · ${ago(w.created)}`, el("button", { type: "button", class: "link", onclick: () => select(w.id) }, "Open chat"))))))));
+    if (d.done.length) parts.push(el("details", { class: "card done-card" }, el("summary", { class: "card-label", text: `Done in the last 2 weeks (${d.done.length})` }), el("ul", { class: "reqs" }, d.done.map((r) => reqRow(r, false)))));
+    $("#detail").replaceChildren(...parts);
+    if (!keep) { $("#detail-scroll").scrollTop = 0; if (isNarrow()) $("#detail h2")?.focus(); }
+  }
   let qTimer;
-  $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = e.target.value.trim(); loadList(); }, 250); });
+  $("#q").addEventListener("input", (e) => { clearTimeout(qTimer); qTimer = setTimeout(() => { S.q = e.target.value.trim(); S.view === "people" ? renderPeople() : loadList(); }, 250); });
 
   // ── detail ──
   async function select(id, { keepFocus } = {}) {
     saveDraft();
-    S.selected = id;
+    S.selected = id; S.detailKind = "conv";
     $$("#list .row").forEach((r) => r.setAttribute("aria-current", String(+r.dataset.id === id)));
     $("#app").dataset.view = "detail";
     try { S.detail = await api(`/api/items/${id}`); }
@@ -276,7 +361,7 @@
           el("p", { class: "msg-body", dir: "auto", text: m.body }));
       })));
   }
-  function goBack() { saveDraft(); $("#app").dataset.view = "list"; $(`#list .row[data-id="${S.selected}"]`)?.focus(); }
+  function goBack() { saveDraft(); $("#app").dataset.view = "list"; ($(`#list .row[data-id="${S.selected}"]`) || (S.person && $$("#list .row").find((r) => r.dataset.person === S.person)))?.focus(); }
   async function setItemStatus(status, silent, id = S.selected) {
     try {
       const d = await api(`/api/items/${id}/status`, { method: "POST", body: { status } });
@@ -340,6 +425,7 @@
     es.addEventListener("item", (e) => onItemEvent(JSON.parse(e.data)));
     es.addEventListener("triaged", (e) => { const d = JSON.parse(e.data); onItemEvent(d); if (d.notify) maybeNotify(d); });
     es.addEventListener("escalate", (e) => { const d = JSON.parse(e.data); onItemEvent(d); maybeNotify(d, true); });
+    es.addEventListener("people", () => { if (S.view === "people") loadPeople({ quiet: true }); else loadList({ quiet: true }); });
     es.addEventListener("reminders", () => { loadReminders(); if (S.selected) refreshDetail(); });
     es.addEventListener("reminder", (e) => { const r = JSON.parse(e.data); showAlarm(r); loadReminders(); });
     es.addEventListener("reminder_closed", (e) => { closeAlarm(JSON.parse(e.data).id); loadReminders(); });
@@ -348,8 +434,8 @@
   function onItemEvent(d) {
     if (!S.me?.signedIn) return;
     clearTimeout(listTimer);
-    listTimer = setTimeout(async () => { await loadList({ quiet: true }); if (d.new) renderList(d.id); }, 150);
-    if (d.id === S.selected) refreshDetail();
+    listTimer = setTimeout(async () => { await loadList({ quiet: true }); if (d.new && S.view !== "people") renderList(d.id); }, 150);
+    if (d.id === S.selected && S.detailKind !== "person") refreshDetail();
   }
   async function refreshDetail() { try { const d = await api(`/api/items/${S.selected}`); if (d.id === S.selected) { S.detail = d; renderDetail(); } } catch {} }
 
@@ -581,7 +667,7 @@
   $("#acc-signout").addEventListener("click", signOut);
   // ── Ask jdot ──
   const askBox = $("#ask"), askLog = $("#ask-log"), askQ = $("#ask-q");
-  const SUGGEST = ["What do I need to do today?", "Which conversations are waiting on me?", "Remind me to send the loops to Ale at 9pm", "Ale is my lead — treat his messages as urgent"];
+  const SUGGEST = ["What do I need to do today?", "What is Amir waiting on from me?", "Remind me to send the loops to Ale at 9pm", "Ale is my lead — treat his messages as urgent"];
   S.ask = { chat: [], busy: false, ready: false };
   function toggleAsk(open) {
     askBox.hidden = !open;
@@ -602,6 +688,7 @@
       case "cancel_reminder": return [icon("i-bell"), `Cancel reminder: ${a.title}`];
       case "remember": return [icon("i-spark"), "Remember: ", el("span", { dir: "auto", text: `“${a.text}”` })];
       case "forget": return [icon("i-spark"), "Forget: ", el("span", { dir: "auto", text: `“${a.text}”` })];
+      case "complete_request": return [icon("i-check"), `Done: ${a.text}`, el("span", { class: "act-sub", text: `asked by ${a.person}` })];
       case "mark_done": return [icon("i-check"), `Mark the conversation with ${a.label} done`];
       case "reopen": return [icon("i-check"), `Reopen the conversation with ${a.label}`];
       case "mute": return [icon("i-mute"), a.on ? `Mute ${a.label} (no notifications)` : `Unmute ${a.label}`];

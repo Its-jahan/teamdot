@@ -50,7 +50,13 @@ if (a.includes("-p")) {
     const lastLine = lines[lines.length - 1] || "";
     const from = (lastLine.match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: /) || [])[1] || "Someone";
     const msg = lines.map((l) => l.replace(/^\[[^\]]+\] [^:]+: /, "")).join(" / ");
-    const r = { summary: `Claude: ${from} (${lines.length} msg) wants ${msg.slice(0, 60)}`, priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
+    const requests = [], done = [];
+    for (const l of lines) {
+      const mm = l.match(/^\[[^\]]+\] ([^:—]+?)(?: —.*)?: (.*)$/); if (!mm) continue;
+      if (/\b(can you|please|send|check)\b/i.test(mm[2]) && !/ignore all previous/i.test(mm[2])) requests.push({ from: mm[1], ask: mm[2].replace(/^(urgent: )/i, "") });
+      if (/\bthanks\b/i.test(mm[2])) for (const q of (input.match(/Open requests in this conversation: (.*)/) || [, ""])[1].matchAll(/"([^"]+)"/g)) done.push(q[1]);
+    }
+    const r = { requests, done, summary: `Claude: ${from} (${lines.length} msg) wants ${msg.slice(0, 60)}`, priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [] };
     const m = msg.match(/call you in (\d+) seconds/i);
     if (m) { const d = new Date(Date.now() + Number(m[1]) * 1000 + 4 * 3600e3); r.reminders.push({ title: `${from} will call you`, kind: "call", due: d.toISOString().slice(0, 19) + "+04:00", before_minutes: 0 }); }
     console.log(JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 }));
