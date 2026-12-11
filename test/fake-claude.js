@@ -77,8 +77,9 @@ if (a.includes("-p")) {
       if (/\b(can you|please|send|check)\b/i.test(mm[2]) && !/ignore all previous/i.test(mm[2])) requests.push({ from: mm[1], ask: mm[2].replace(/^(urgent: )/i, "") });
       if (/\bthanks\b/i.test(mm[2])) for (const q of (input.match(/Open requests in this conversation: (.*)/) || [, ""])[1].matchAll(/"([^"]+)"/g)) done.push(q[1]);
     }
-    const forMe = /\(to you\)|direct with the recipient|\bjahan\b|everyone/i.test(input);
-    if (/LANGUAGE: write .*Persian/.test(sysp)) {
+    // (like a real model can, it also takes "for you" to mean the recipient)
+    const forMe = /\(to you\)|direct with the recipient|\bjahan\b|everyone|for you/i.test(input.replace(/The recipient: [^\n]*/, ""));
+    if (/LANGUAGE: write .*Persian/.test(sysp) && !(/STUBBORN/.test(input) && !/Your last answer was in English/.test(input))) {
       const fa = { requests: requests.map((q) => ({ from: q.from, ask: "بررسی کن: " + q.ask.slice(0, 30) })), done, headline: "بنر فروش WoW آماده‌ی بررسی است", summary: `${from} می‌خواهد سایزهای بنر را بررسی کنی (${lines.length} پیام).`,
         points: ["سایز ۱۰۸۰×۱۹۲۰ آماده است", "رنگ CTA باید عوض شود", "تا امشب لازم دارد"], for_me: forMeFa(), why: forMeFa() ? `${from} از شما اسم برد` : "", target: images ? "دکمه‌ی نارنجی زیر قیمت: بزرگ‌تر شود" : "",
         priority: /urgent/i.test(msg) ? "high" : "normal", category: "درخواست", reminders: [] };
@@ -90,7 +91,8 @@ if (a.includes("-p")) {
       for_me: forMe, why: forMe && /\bjahan\b/i.test(input) ? `${from} mentioned you` : "",
       target: images ? `The orange CTA (${images} image): ${msg.slice(0, 30)}` : "",
       priority: /urgent/i.test(msg) ? "high" : "normal", category: "request", reminders: [],
-      called: [...new Set((msg.match(/\b(Jay|Jahan)\b|جهان/g) || []))] };
+      called: [...new Set((msg.match(/\b(Jay|Jahan)\b|جهان/g) || []))],
+      needs_me: !/^(not yet|ok|okay|thanks|lol|haha)\b/i.test(msg.trim()) };
     const m = msg.match(/call you in (\d+) seconds/i);
     if (m) { const d = new Date(Date.now() + Number(m[1]) * 1000 + 4 * 3600e3); r.reminders.push({ title: `${from} will call you`, kind: "call", due: d.toISOString().slice(0, 19) + "+04:00", before_minutes: 0 }); }
     out({ type: "result", subtype: "success", is_error: false, result: "```json\n" + JSON.stringify(r) + "\n```", total_cost_usd: 0.001 });

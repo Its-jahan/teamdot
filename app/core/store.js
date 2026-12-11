@@ -108,6 +108,9 @@ class Store {
       for_me: direct || !!hit || !!s?.ai_for_me,
       why: direct ? "" : hit ? (hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
       why_ai: !direct && !hit && !!s?.ai_for_me && !!s.ai_why,
+      // Claude found nothing the person needs to do or know (small talk, "ok", thanks): kept in All, not in Open
+      // (summaries from before 2.9.4 have no needs_me: low-priority small talk counts as nothing)
+      nothing: !!s && (s.needs_me === false || (s.needs_me == null && s.priority === "low" && /chit.?chat|small talk|reaction|greeting|thanks|social/i.test(s.category || ""))),
       people, first: all[0].created, day: Store.day(latest.created),
       tasks: [...new Set([...(s?.tasks || []), ...all.flatMap((i) => i.tasks || [])])].slice(0, 8),
       count: open.length || all.length, total: all.length,
@@ -122,11 +125,11 @@ class Store {
       if (!r.ready) continue; // still waiting for its summary
       if (q && ![r.sender, r.place, r.subject, r.body, r.summary, r.headline, ...r.points, ...r.people].some((s) => String(s || "").toLowerCase().includes(q))) continue;
       const open = r.status === "open";
-      if (view === "open" && !(open && r.for_me)) continue;
-      if (view === "urgent" && !(open && r.for_me && r.priority === "high")) continue;
-      if (view === "direct" && !(open && !r.is_group)) continue;
+      if (view === "open" && !(open && r.for_me && !r.nothing)) continue;
+      if (view === "urgent" && !(open && r.for_me && !r.nothing && r.priority === "high")) continue;
+      if (view === "direct" && !(open && !r.is_group && !r.nothing)) continue;
       if (view === "done" && open) continue;
-      if (view === "comments" && !(open && r.source === "figma")) continue;
+      if (view === "comments" && !(open && r.source === "figma" && !r.nothing)) continue;
       rows.push(r);
     }
     return rows.sort((a, b) => b.created - a.created).slice(0, 300);
@@ -137,7 +140,7 @@ class Store {
   }
   counts() {
     const every = [...this.groups()].map(([k, all]) => Store.convRow(k, all));
-    const rows = every.filter((r) => r.ready && r.status === "open"), mine = rows.filter((r) => r.for_me);
+    const rows = every.filter((r) => r.ready && r.status === "open" && !r.nothing), mine = rows.filter((r) => r.for_me);
     return {
       open: mine.length,
       urgent: mine.filter((r) => r.priority === "high").length,

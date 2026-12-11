@@ -138,6 +138,22 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   await win.mouse.click(300, 300);
   ok(await until(async () => !(await win.isVisible("#ask"))), "clicking outside closes Ask");
 
+  console.log("Small talk that needs nothing stays out of Open");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].hide()); await notes(app);
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 95, type: "private", title: "Sam" }, sender: { name: "Sam Rossi" }, text: "not yet 😂" } });
+  ok(await until(async () => (await win.evaluate(() => fetch("/api/items?view=all").then((r) => r.json()))).items.some((i) => i.sender === "Sam Rossi" && i.nothing)), "it is summarized and kept in All, marked 'Nothing needed'");
+  ok(!(await rows(win)).some((t) => t.includes("Sam Rossi")), "but not shown in Open");
+  ok(!(await notes(app)).length, "and no notification");
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+
+  console.log("A task given to other people in a group isn't mine");
+  await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 96, type: "supergroup", title: "UI Team" }, sender: { name: "Amir Baghian" }, text: "@Sia7ashh @maahsa_i new task for you: DSG-86" } });
+  ok(await until(async () => (await win.evaluate(() => fetch("/api/items?view=all").then((r) => r.json()))).items.some((i) => i.place === "UI Team" && i.ready && i.total === 1 && !i.for_me), 15000), "it's summarized but not marked as mine, even though Claude thought so");
+  ok(!(await rows(win)).some((t) => t.startsWith("UI Team")), "so it stays out of Open");
+  const lastPrompt = fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim().split("\n").map(JSON.parse).filter((p) => p.input.includes("DSG-86")).pop();
+  ok(lastPrompt.input.includes("(to @sia7ashh, @maahsa_i, NOT the recipient)") && /The recipient: Jahan/.test(lastPrompt.input), "Claude is told who the message is for and who the recipient is");
+  ok(!(await win.evaluate(() => fetch("/api/people").then((r) => r.json()))).people.some((p) => p.name === "Amir Baghian" && p.open > 0), "and nothing becomes my request");
+
   console.log("Plane tasks named in a chat link to Plane");
   await post("/mock/push", { user: "jahan", event: { source: "telegram", chat: { id: 91, type: "private", title: "Alessandro" }, sender: { name: "Alessandro Sball" }, text: "Jahan please start IRANVIDEOS101 asap" } });
   ok(await until(async () => (await rows(win)).some((t) => t.startsWith("Alessandro") && t.includes("IRANVIDEOS-101"))), "the card shows the task id");

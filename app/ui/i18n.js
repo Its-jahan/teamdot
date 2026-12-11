@@ -153,7 +153,7 @@
     "Done: {t}": "انجام شد: {t}", "asked by {name}": "خواسته‌ی {name}", "Mark the conversation with {name} done": "گفتگو با {name} انجام شد",
     "Reopen the conversation with {name}": "گفتگو با {name} دوباره باز شود", "Mute {name} (no notifications)": "بی‌صدا کردن {name} (بدون نوتیفیکیشن)", "Unmute {name}": "صدادار کردن {name}",
     "Summarise chats after {n} quiet minute": "خلاصه‌کردن بعد از {n} دقیقه سکوت", "Summarise chats after {n} quiet minutes": "خلاصه‌کردن بعد از {n} دقیقه سکوت",
-    "Open it": "باز کن", "Copy": "کپی", "Copied": "کپی شد", "Copy {t}": "کپی {t}", "text": "متن", "Text to copy": "متن برای کپی",
+    "Open it": "باز کن", "Nothing needed": "کاری لازم نیست", "Claude found nothing you need to do or answer here, so it isn’t in Open": "Claude چیزی پیدا نکرد که لازم باشد انجام دهید یا جواب بدهید، برای همین در «باز» نیست", "Copy": "کپی", "Copied": "کپی شد", "Copy {t}": "کپی {t}", "text": "متن", "Text to copy": "متن برای کپی",
     "A few questions about your work": "چند سؤال درباره‌ی کارتان",
     "A group message reaches Open when it replies to you, @mentions you or uses one of these names. jdot filled these in from your Tempo account; remove any that aren’t you and add nicknames.": "پیام گروهی وقتی به «باز» می‌آید که به شما ریپلای شود، منشن شوید یا یکی از این اسم‌ها بیاید. jdot این‌ها را از حساب Tempo پر کرده؛ هر کدام شما نیستید را حذف و اسم‌های خودمانی را اضافه کنید.",
     "A notification": "یک نوتیفیکیشن",

@@ -209,7 +209,22 @@ class Engine extends EventEmitter {
   // after a restart, conversations that were still waiting for a summary are picked up again
   resumePending() {
     for (const it of this.store.d.items) if (it.priority === "pending") this.schedule(it, true);
-    if (this.provider() === "claude") { this.resplit(); this.retryUnsummarized(); }
+    if (this.provider() === "claude") {
+      this.resplit(); this.retryUnsummarized();
+      // today's summaries that came out in the other language are written again, once after this update
+      if (!this.store.get("lang_fix_v1")) { this.store.set("lang_fix_v1", true); this.resummarizeToday({ onlyWrongLanguage: true }); }
+    }
+    // 2.9.5: group chats Claude took as "for you" although they only @mention other people are corrected, no Claude call
+    if (!this.store.get("others_fix_v1")) {
+      this.store.set("others_fix_v1", true);
+      const names = this.myNames();
+      for (const [, all] of this.store.groups()) {
+        const s = [...all].reverse().find((i) => i.summary);
+        if (!s || !s.ai_for_me || !all[0].is_group || all.some((i) => i.for_me)) continue;
+        if (all.some((i) => /\b(everyone|everybody|all of you|guys|team)\b|همه|بچه‌ها|بچه ها/i.test(`${i.subject} ${i.body}`))) continue;
+        if (all.some((i) => ai.othersOnly(i, names))) this.store.update(s.id, { ai_for_me: false, ai_why: "" });
+      }
+    }
   }
   // jdot 2.8 splits chats into one conversation per day. Open conversations from the last 2 days that have no
   // summary of their own yet are summarised again, once.
@@ -229,11 +244,13 @@ class Engine extends EventEmitter {
   }
   // After the summary language changes: today's open conversations are summarised again (at most 15, newest first).
   // The cards stay visible, marked as updating, until the new summary is in.
-  resummarizeToday() {
+  resummarizeToday({ onlyWrongLanguage } = {}) {
     if (this.provider() === "off") return 0;
+    const fa = this.settings.get().prefs?.summaryLang === "fa";
+    const wrong = (all) => { const x = [...all].reverse().find((i) => i.summary); return !!x && (fa ? !/[\u0600-\u06FF]/.test(`${x.headline} ${x.summary}`) : /[\u0600-\u06FF]/.test(`${x.headline} ${x.summary}`)); };
     const today = Store.day(this.now());
     const groups = [...this.store.groups()].filter(([, all]) => { const l = all[all.length - 1]; return l.source === "figma" || Store.day(l.created) === today; })
-      .filter(([, all]) => all.some((i) => i.status === "open") && all.some((i) => i.summary) && !all.some((i) => i.priority === "pending"))
+      .filter(([, all]) => all.some((i) => i.status === "open") && all.some((i) => i.summary) && !all.some((i) => i.priority === "pending") && (!onlyWrongLanguage || wrong(all)))
       .sort((a, b) => b[1][b[1].length - 1].created - a[1][a[1].length - 1].created).slice(0, 15);
     for (const [key, all] of groups) {
       this.store.set(`conv:${key}`, "");
@@ -281,11 +298,16 @@ class Engine extends EventEmitter {
     if (earlier && typeof earlier === "object") earlier = [earlier.headline, earlier.summary, ...(earlier.points || [])].filter(Boolean).join(" · ");
     const chat = Store.chatKey(last);
     const openReqs = this.store.requests().filter((r) => (r.conv === chat || r.conv === key) && r.status === "open");
-    const built = ai.build(items, me, earlier, this.store.notes(), openReqs, { lang: this.settings.get().prefs?.summaryLang });
+    const built = ai.build(items, me, earlier, this.store.notes(), openReqs, { lang: this.settings.get().prefs?.summaryLang, names: this.myNames() });
     // Figma: the crops of what the comments point at (newest two)
     const images = this.shots ? items.filter((i) => i.shot).slice(-2).map((i) => this.shots.read(i.id)).filter(Boolean).map((b) => ({ media_type: "image/png", data: b.toString("base64") })) : [];
     const p = this.provider();
-    const t = p === "claude" ? await ai.triageClaude(this.claude, built, images) : null;
+    let t = p === "claude" ? await ai.triageClaude(this.claude, built, images) : null;
+    // Persian summaries asked for, English came back: ask once more, saying so plainly
+    if (t && this.settings.get().prefs?.summaryLang === "fa" && ai.notPersian(t)) {
+      const again = await ai.triageClaude(this.claude, { system: built.system, user: built.user + "\n\nYour last answer was in English. Answer again with every text field in Persian (Farsi)." }, images);
+      if (again && !again.error && !ai.notPersian(again)) t = again;
+    }
     const forMeNow = items.some((i) => i.for_me);
     const unknown = () => { for (const it of items) if (it.priority === "pending") this.store.update(it.id, { priority: "unknown" }); };
     const bad = { claude_auth: "claude_auth", claude_limit: "claude_limit" }[t?.error];
@@ -294,11 +316,21 @@ class Engine extends EventEmitter {
     else if (!t || t.error) unknown();
     else {
       if (this.state.ai !== "on") this.setState({ ai: "on" });
+      // a group chat where the only addressed messages @mention other people is not for this person, whatever
+      // Claude thought ("@Siavash @Mahsa, DSG-86 is yours"), unless someone asks everyone
+      if (last.is_group && t.for_me && !items.some((i) => i.for_me) && !this.store.convItems(key).some((i) => i.for_me)) {
+        const names = this.myNames();
+        const everyone = items.some((i) => /\b(everyone|everybody|all of you|guys|team)\b|همه|بچه‌ها|بچه ها/i.test(`${i.subject} ${i.body}`));
+        if (!everyone && items.some((i) => ai.othersOnly(i, names))) { t.for_me = false; t.why = ""; }
+      }
+      // in a group that isn't for this person, nothing becomes their request or reminder
+      if (last.is_group && !t.for_me && !items.some((i) => i.for_me)) { t.requests = []; t.reminders = []; }
+
       // one summary per conversation: it goes on the newest message; the others just get the priority
       const known = this.planeProjects(), learned = t.tasks.map((x) => x.split("-")[0]).filter((p) => !known.includes(p));
       if (learned.length) this.store.set("plane_projects", [...this.store.get("plane_projects", []), ...new Set(learned)].slice(-40));
       const tasks = [...new Set([...t.tasks, ...items.flatMap((i) => i.tasks || []), ...ai.findTasks([t.headline, t.summary, ...t.points].join(" "), this.planeProjects())])].slice(0, 8);
-      const sum = { summary: t.summary, headline: t.headline, points: t.points, ai_for_me: t.for_me, ai_why: t.why, target: t.target, tasks };
+      const sum = { summary: t.summary, headline: t.headline, points: t.points, ai_for_me: t.for_me, needs_me: t.needs_me, ai_why: t.why, target: t.target, tasks };
       for (const it of items) this.store.update(it.id, it === last ? { ...sum, priority: t.priority, category: t.category } : { priority: t.priority, category: t.category });
       this.store.set(`conv:${key}`, { headline: t.headline, summary: t.summary.slice(0, 400), points: t.points });
       if (redo) { t.reminders = []; t.requests = []; t.done = []; }
@@ -314,7 +346,8 @@ class Engine extends EventEmitter {
       }
       if (t.done.length) { const d = new Set(t.done.map((x) => x.toLowerCase())); this.store.closeRequests((r) => (r.conv === chat || r.conv === key) && d.has(r.text.toLowerCase())); }
       if (t.reminders.length) this.emit("reminders", {});
-      notify = !quiet && (forMeNow || t.for_me);
+      // nothing needed (small talk, "ok", thanks): no notification, and it stays out of Open
+      notify = !quiet && t.needs_me && (forMeNow || t.for_me);
     }
     // the card shows up (or updates) now, with its summary; a notification only when it's aimed at this person
     for (const it of items) if (it !== last) this.emit("item", { id: it.id });

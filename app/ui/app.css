@@ -702,3 +702,5 @@ a.task-chip:hover { box-shadow: inset 0 0 0 1px var(--good); }
 .copy-text { margin: 0; padding: 12px 14px; max-height: 320px; overflow: auto; white-space: pre-wrap; word-break: break-word; unicode-bidi: plaintext;
   font: 400 12.5px/1.6 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--fg); }
 .copy-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chip.nothing-chip { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
+.row:has(.nothing-chip) .row-headline { color: var(--muted); }

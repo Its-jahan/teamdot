@@ -151,7 +151,7 @@
       list.length > max && el("span", { class: "face more", text: `+${list.length - max}` }));
   }
   // Persian summaries read right to left even when they start with a Latin name (Amir, DSG-66…)
-  const sumDir = () => (S.me?.prefs?.summaryLang === "fa" ? "rtl" : "auto");
+  const sumDir = (t) => (t == null ? (S.me?.prefs?.summaryLang === "fa" ? "rtl" : "auto") : /[\u0600-\u06FF]/.test(String(t)) ? "rtl" : "ltr");
   // Plane task ids in a summary link to the task
   const planeUrl = (id) => { const p = S.me?.plane || {}; return `${p.base || "https://plane.blazingbros.io"}/${encodeURIComponent(p.workspace || "blazing")}/browse/${encodeURIComponent(id)}/`; };
   function withTasks(text, tasks) {
@@ -171,7 +171,7 @@
   }
   function whyChip(it) {
     if (!it.is_group || !it.for_me) return null;
-    return el("span", { class: "chip why-chip" }, icon("i-at"), it.why_ai ? el("span", { dir: sumDir(), text: it.why }) : it.why || "For you");
+    return el("span", { class: "chip why-chip" }, icon("i-at"), it.why_ai ? el("span", { dir: sumDir(it.why), text: it.why }) : it.why || "For you");
   }
 
   // ── sign in with Tempo ──
@@ -283,8 +283,8 @@
           el("span", { class: "row-top" },
             el("span", { class: "row-sender", dir: "auto", text: convTitle(it) }),
             el("time", { class: "row-time", text: ago(it.created), datetime: new Date(it.created * 1000).toISOString() })),
-          el("span", { class: "row-headline", dir: it.headline || it.summary ? sumDir() : "auto", text: it.headline || it.summary || it.subject || it.body }),
-          it.headline && it.summary && el("span", { class: "row-summary", dir: sumDir(), text: it.summary }),
+          el("span", { class: "row-headline", dir: it.headline || it.summary ? sumDir(it.headline || it.summary) : "auto", text: it.headline || it.summary || it.subject || it.body }),
+          it.headline && it.summary && el("span", { class: "row-summary", dir: sumDir(it.summary), text: it.summary }),
           el("span", { class: "row-meta" },
             prioChip(p),
             el("span", { class: "chip src", dataset: { s: it.source }, text: srcLabel(it.source) }),
@@ -294,6 +294,7 @@
             it.is_group && faces(it.people, 3),
             it.updating && el("span", { class: "chip updating-chip", title: "New messages; the summary updates when the chat goes quiet" }, el("span", { class: "sum-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), "Updating"),
             it.muted && el("span", { class: "chip", title: "Muted", text: "Muted" }),
+            it.nothing && el("span", { class: "chip nothing-chip", text: T("Nothing needed") }),
             it.status === "done" && el("span", { class: "chip", text: "Done" }),
             !it.read && p !== "low" && el("span", { class: "sr-only", text: "Unread" }))));
       ul.append(el("li", {}, btn));
@@ -447,6 +448,7 @@
           !d.is_group && d.source !== "telegram" && d.place && el("span", { class: "chip", dir: "auto", text: d.place }),
           d.category && el("span", { class: "chip", text: d.category }),
           d.muted && el("span", { class: "chip", text: "Muted" }),
+          d.nothing && el("span", { class: "chip nothing-chip", title: T("Claude found nothing you need to do or answer here, so it isn’t in Open"), text: T("Nothing needed") }),
           el("time", { datetime: new Date(d.created * 1000).toISOString(), title: fmtDate.format(new Date(d.created * 1000)), text: spanText(d) }))),
       el("div", { class: "d-actions" },
         d.url && /^https?:\/\//.test(d.url) && el("a", { class: "btn btn-s", href: d.url, target: "_blank", rel: "noopener" }, icon("i-ext"), OPEN_IN[d.source] || "Open original"),
@@ -472,14 +474,14 @@
         el("p", { class: "ai-pending" }, on ? "Claude couldn’t summarize this chat, so the messages are below." : "Connect Claude and every chat is summarized here, so you don’t have to read the messages. ",
           !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Connect Claude")));
     }
-    const why = !d.is_group ? (d.source === "figma" ? "Comment for you" : "Direct chat") : d.for_me ? (d.why_ai ? el("span", { dir: sumDir(), text: d.why }) : d.why || "For you") : "Not aimed at you";
+    const why = !d.is_group ? (d.source === "figma" ? "Comment for you" : "Direct chat") : d.for_me ? (d.why_ai ? el("span", { dir: sumDir(d.why), text: d.why }) : d.why || "For you") : "Not aimed at you";
     return el("section", { class: "card sum-card" + (d.updating ? " is-updating" : ""), "aria-label": "Summary" },
       el("div", { class: "sum-top" },
         el("p", { class: "card-label" }, icon("i-spark"), "Summary"),
         el("span", { class: "chip why-chip" + (d.is_group && !d.for_me ? " not-me" : "") }, icon(d.is_group ? "i-at" : "i-user"), why)),
-      el("h3", { class: "sum-headline", dir: sumDir() }, withTasks(d.headline || d.summary, d.tasks)),
-      d.headline && el("p", { class: "sum-text", dir: sumDir() }, withTasks(d.summary, d.tasks)),
-      d.points?.length > 0 && el("ul", { class: "sum-points" }, d.points.map((x) => el("li", { dir: sumDir() }, withTasks(x, d.tasks)))),
+      el("h3", { class: "sum-headline", dir: sumDir(d.headline || d.summary) }, withTasks(d.headline || d.summary, d.tasks)),
+      d.headline && el("p", { class: "sum-text", dir: sumDir(d.summary) }, withTasks(d.summary, d.tasks)),
+      d.points?.length > 0 && el("ul", { class: "sum-points" }, d.points.map((x) => el("li", { dir: sumDir(x) }, withTasks(x, d.tasks)))),
       d.tasks?.length > 0 && el("div", { class: "sum-tasks" }, d.tasks.map((id) => el("a", { class: "task-chip", href: planeUrl(id), target: "_blank", rel: "noopener", title: T("Open {id} in Plane", { id }) }, icon("i-ext"), id))),
       d.updating && el("p", { class: "sum-updating", role: "status" }, el("span", { class: "sum-dots", "aria-hidden": "true" }, el("i"), el("i"), el("i")), "New messages. The summary updates once the chat is quiet."),
       el("div", { class: "sum-foot" }, faces(d.people, 5),
@@ -494,7 +496,7 @@
     return el("section", { class: "card shot-card", "aria-label": "Where the comment points" },
       el("p", { class: "card-label" }, icon("i-pin"), "Where it points"),
       d.url && /^https?:\/\//.test(d.url) ? el("a", { class: "shot-link", href: d.url, target: "_blank", rel: "noopener", title: "Open in Figma" }, frame) : frame,
-      d.target && el("p", { class: "shot-target", dir: sumDir() }, withTasks(d.target, d.tasks)));
+      d.target && el("p", { class: "shot-target", dir: sumDir(d.target) }, withTasks(d.target, d.tasks)));
   }
   // what people asked of you in this chat (also on the People page)
   function askedCard(d) {
@@ -1192,8 +1194,8 @@
     const s = SAMPLE[sumLang()] || SAMPLE.en, me = onb.names[0]?.name || S.me?.user?.name || "you";
     return el("div", { class: "onb-card" },
       el("div", { class: "row-top" }, el("span", { class: "row-sender", text: "UI Team" }), el("time", { class: "row-time", text: T("just now") })),
-      withSummary ? [el("p", { class: "onb-card-h", dir: sumDir(), text: s.headline }), el("p", { class: "onb-card-s", dir: sumDir(), text: s.summary }),
-        el("ul", { class: "sum-points" }, s.points.map((x) => el("li", { dir: sumDir(), text: x })))]
+      withSummary ? [el("p", { class: "onb-card-h", dir: sumDir(s.headline), text: s.headline }), el("p", { class: "onb-card-s", dir: sumDir(s.summary), text: s.summary }),
+        el("ul", { class: "sum-points" }, s.points.map((x) => el("li", { dir: sumDir(x), text: x })))]
         : el("ol", { class: "onb-raw" }, [["Amir Baqian", `${me} can you check the banner sizes?`], ["Mahsa", "1:1 statics are done"], ["Amir Baqian", "need it before tonight 🙏"]].map(([w, t]) => el("li", {}, el("strong", { text: w }), el("span", { dir: "auto", text: t })))),
       el("div", { class: "row-meta" }, el("span", { class: "chip prio", dataset: { p: "high" }, text: T("Urgent") }), el("span", { class: "chip src", dataset: { s: "telegram" }, text: "Telegram" }),
         el("span", { class: "chip why-chip" }, icon("i-at"), T("{name} mentioned you", { name: "Amir Baqian" }))));
@@ -1217,7 +1219,7 @@
     } else if (onb.step === "notify") {
       const s = SAMPLE[sumLang()] || SAMPLE.en, mode = S.prefs.notify;
       p.push(cap("A notification"), mode === "off" ? el("div", { class: "onb-note off", text: T("No notifications. Chats still collect in Open.") })
-        : el("div", { class: "onb-note" }, el("span", { class: "brand-mark", "aria-hidden": "true" }, el("span")), el("div", {}, el("strong", { dir: "auto", text: `${mode === "urgent" ? T("Urgent") + " — " : ""}UI Team: ${s.headline}` }), el("span", { dir: sumDir(), text: s.summary }))));
+        : el("div", { class: "onb-note" }, el("span", { class: "brand-mark", "aria-hidden": "true" }, el("span")), el("div", {}, el("strong", { dir: "auto", text: `${mode === "urgent" ? T("Urgent") + " — " : ""}UI Team: ${s.headline}` }), el("span", { dir: sumDir(s.summary), text: s.summary }))));
       const q = S.me?.prefs?.quietMinutes || 5;
       p.push(cap("When it’s summarised"), el("div", { class: "onb-timeline" }, el("span", { class: "dots", "aria-hidden": "true" }, el("i"), el("i"), el("i"), el("i")),
         el("span", { class: "gap", text: T("{n} min quiet", { n: q }) }), el("span", { class: "sum" }, icon("i-spark"), T("Summary"))));
