@@ -42,6 +42,16 @@ const FA = /[؀-ۿ]/;
   await push({ source: "telegram", chat: { id: "ale", type: "private", title: "Ale" }, sender: { name: "Ale" }, text: "STUBBORN english chat about the loops" });
   ok(await until(async () => (await rows(win)).some((t) => t.startsWith("Ale") && FA.test(t)), 15000), "when Claude answers in English anyway, it is asked again and the summary is Persian");
   ok(fs.readFileSync(path.join(FC, "prompts.log"), "utf8").includes("Your last answer was in English"), "(the retry said so)");
+  await push({ source: "telegram", chat: { id: "ban", type: "supergroup", title: "Blazing BANNERS with Iran 3d artists" }, sender: { name: "Banshee" }, text: "Jahan change it to «+3 guaranteed epics with full priority» https://www.figma.com/design/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/Advertising?node-id=12345-67890&t=averyveryverylongtokenwithoutanyspaces" });
+  ok(await until(async () => (await rows(win)).some((t) => t.startsWith("Blazing BANNERS")), 15000), "a chat with a long link and mixed Persian/English arrives");
+  const n = (await win.$$("#list .row")).length;
+  for (let k = 0; k < n; k++) { await win.click(`#list li:nth-child(${k + 1}) .row`); await sleep(300); }
+  const lst = await win.evaluate(() => { const l = document.querySelector("#list"); return { sl: l.scrollLeft, sw: l.scrollWidth, cw: l.clientWidth }; });
+  ok(lst.sl === 0 && lst.sw <= lst.cw + 1, "the list never shifts sideways when cards are selected", JSON.stringify(lst));
+  const sumTxt = await win.textContent('#list .row:has-text("Blazing BANNERS") .row-summary');
+  ok(sumTxt.endsWith("…") && sumTxt.length <= 106, "long mixed summaries are shortened at a word, with …", sumTxt);
+  await sleep(600); const bx = await (await win.$('#list .row:has-text("Blazing BANNERS")')).boundingBox();
+  await win.screenshot({ path: `${SHOTS}/13-row-mixed.png`, clip: { x: bx.x - 8, y: bx.y - 8, width: bx.width + 16, height: bx.height + 16 } });
   await win.click('#list .row:has-text("Amir")');
   ok(await until(async () => FA.test(await win.textContent("#detail .sum-headline"))), "the summary opens in Persian");
   ok((await win.getAttribute("#detail .sum-headline", "dir")) === "rtl", "Persian summaries read right to left inside the English app");

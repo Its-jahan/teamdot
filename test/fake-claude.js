@@ -80,7 +80,7 @@ if (a.includes("-p")) {
     // (like a real model can, it also takes "for you" to mean the recipient)
     const forMe = /\(to you\)|direct with the recipient|\bjahan\b|everyone|for you/i.test(input.replace(/The recipient: [^\n]*/, ""));
     if (/LANGUAGE: write .*Persian/.test(sysp) && !(/STUBBORN/.test(input) && !/Your last answer was in English/.test(input))) {
-      const fa = { requests: requests.map((q) => ({ from: q.from, ask: "بررسی کن: " + q.ask.slice(0, 30) })), done, headline: "بنر فروش WoW آماده‌ی بررسی است", summary: `${from} می‌خواهد سایزهای بنر را بررسی کنی (${lines.length} پیام).`,
+      const fa = { requests: requests.map((q) => ({ from: q.from, ask: "بررسی کن: " + q.ask.slice(0, 30) })), done, headline: "بنر فروش WoW آماده‌ی بررسی است", summary: `${from} می‌خواهد سایزهای بنر را بررسی کنی (${lines.length} پیام): «${msg.slice(0, 80)}»`,
         points: ["سایز ۱۰۸۰×۱۹۲۰ آماده است", "رنگ CTA باید عوض شود", "تا امشب لازم دارد"], for_me: forMeFa(), why: forMeFa() ? `${from} از شما اسم برد` : "", target: images ? "دکمه‌ی نارنجی زیر قیمت: بزرگ‌تر شود" : "",
         priority: /urgent/i.test(msg) ? "high" : "normal", category: "درخواست", reminders: [] };
       out({ type: "result", subtype: "success", is_error: false, result: JSON.stringify(fa) });

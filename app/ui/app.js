@@ -169,6 +169,14 @@
     out.push(t.slice(last));
     return out.filter((x) => x !== "");
   }
+  // shorten by meaning (whole words, the end of the sentence) instead of letting the box cut the line: in mixed
+  // Persian/English text the box cuts the wrong side and leaves half a word ("…uaranteed epics")
+  function clip(t, n) {
+    t = String(t || "").replace(/\s+/g, " ").trim();
+    if (t.length <= n) return t;
+    const cut = t.slice(0, n), sp = cut.lastIndexOf(" ");
+    return (sp > n * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,،.;:«(“"'-]+$/, "") + "…";
+  }
   function whyChip(it) {
     if (!it.is_group || !it.for_me) return null;
     return el("span", { class: "chip why-chip" }, icon("i-at"), it.why_ai ? el("span", { dir: sumDir(it.why), text: it.why }) : it.why || "For you");
@@ -283,8 +291,8 @@
           el("span", { class: "row-top" },
             el("span", { class: "row-sender", dir: "auto", text: convTitle(it) }),
             el("time", { class: "row-time", text: ago(it.created), datetime: new Date(it.created * 1000).toISOString() })),
-          el("span", { class: "row-headline", dir: it.headline || it.summary ? sumDir(it.headline || it.summary) : "auto", text: it.headline || it.summary || it.subject || it.body }),
-          it.headline && it.summary && el("span", { class: "row-summary", dir: sumDir(it.summary), text: it.summary }),
+          el("span", { class: "row-headline", dir: it.headline || it.summary ? sumDir(it.headline || it.summary) : "auto", text: clip(it.headline || it.summary || it.subject || it.body, 90) }),
+          it.headline && it.summary && el("span", { class: "row-summary", dir: sumDir(it.summary), text: clip(it.summary, 105) }),
           el("span", { class: "row-meta" },
             prioChip(p),
             el("span", { class: "chip src", dataset: { s: it.source }, text: srcLabel(it.source) }),
@@ -302,6 +310,7 @@
     if (S.listMotion === "enter" && !calm()) { [...ul.querySelectorAll(".row")].forEach((r, i) => { r.style.setProperty("--i", Math.min(i, 12)); r.classList.add("enter"); }); S.listMotion = "flip"; }
     else flip(ul, "id", before, freshId);
     if (focusedId) $(`#list .row[data-id="${focusedId}"]`)?.focus();
+    ul.scrollLeft = 0; // never shifted sideways
   }
   function rowKeys(e) {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;

@@ -1,7 +1,7 @@
 {
   "name": "jdot",
   "productName": "jdot",
-  "version": "2.9.5",
+  "version": "2.9.6",
   "description": "Your own Tempo inbox on the desktop: Telegram, Figma and Plane, with AI triage and reminders",
   "main": "main.js",
   "author": "jdot",

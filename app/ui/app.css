@@ -504,7 +504,7 @@ button.conn:hover { color: var(--fg); }
 .row-headline { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px;
   color: var(--fg); font-size: var(--fs-14); line-height: 1.4; letter-spacing: -.005em; }
 .row:not(.unread) .row-headline { color: var(--fg-2); }
-.row-headline + .row-summary { -webkit-line-clamp: 1; }
+.row-headline + .row-summary { -webkit-line-clamp: 2; }
 .faces { display: inline-flex; align-items: center; gap: 4px; }
 /* solid (not see-through) and side by side, so initials never sit on top of each other */
 .face { width: 20px; height: 20px; border-radius: 50%; display: inline-grid; place-items: center; flex: none;
@@ -704,3 +704,14 @@ a.task-chip:hover { box-shadow: inset 0 0 0 1px var(--good); }
 .copy-text:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chip.nothing-chip { color: var(--muted); background: transparent; box-shadow: inset 0 0 0 1px var(--line-strong); }
 .row:has(.nothing-chip) .row-headline { color: var(--muted); }
+/* the list never scrolls sideways: a long title or summary (often Persian mixed with English) used to make the
+   card wider than the list, and focusing a card then shifted the whole list left */
+.list { overflow-x: hidden; }
+.row { grid-template-columns: 3px minmax(0, 1fr); max-width: 100%; }
+.row > *, .row-top, .row-meta { min-width: 0; }
+.row-top { display: flex; align-items: baseline; gap: var(--space-8); }
+.row-sender { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-time { flex: none; margin-inline-start: auto; }
+.row-headline, .row-summary { overflow-wrap: anywhere; min-width: 0; }
+.row-meta { flex-wrap: wrap; }
+.row-meta .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
