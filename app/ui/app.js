@@ -876,6 +876,26 @@
     });
     return out;
   }
+  // each line gets its own direction, so Persian and English lines in one answer both read right
+  function lines(text, refs) {
+    return String(text || "").split("\n").map((ln) => ln.trim() ? el("p", { class: "ln", dir: "auto" }, richText(ln, refs)) : el("p", { class: "ln gap", "aria-hidden": "true" }));
+  }
+  // text to paste somewhere else (a prompt for Claude, a message): its own block with a Copy button
+  async function copyText(t) {
+    try { await navigator.clipboard.writeText(t); return true; }
+    catch { const ta = el("textarea", { class: "sr-only" }, t); document.body.append(ta); ta.select(); const ok = document.execCommand("copy"); ta.remove(); return ok; }
+  }
+  function copyBlock(b) {
+    const btn = el("button", { type: "button", class: "btn btn-s copy-btn", "aria-label": T("Copy {t}", { t: b.title || T("text") }) }, icon("i-copy"), el("span", { text: T("Copy") }));
+    btn.addEventListener("click", async () => {
+      const ok = await copyText(b.text);
+      btn.classList.toggle("copied", ok); btn.lastChild.textContent = ok ? T("Copied") : T("Couldn’t copy. Try again.");
+      clearTimeout(btn._t); btn._t = setTimeout(() => { btn.classList.remove("copied"); btn.lastChild.textContent = T("Copy"); }, 1800);
+    });
+    return el("figure", { class: "copy-block" },
+      el("figcaption", {}, el("span", { class: "copy-title", dir: "auto", text: b.title || T("Text to copy") }), btn),
+      el("pre", { class: "copy-text", dir: "auto", tabindex: "0", text: b.text }));
+  }
   function renderAsk() {
     const log = askLog; log.replaceChildren();
     if (!S.ask.ready) {
@@ -888,7 +908,7 @@
     }
     S.ask.chat.forEach((c, i) => {
       const isNew = i >= (S.ask.shown ?? 0) ? " new" : "";
-      if (c.role === "user") return log.append(el("div", { class: "bubble me" + isNew, dir: "auto", text: c.text }));
+      if (c.role === "user") return log.append(el("div", { class: "bubble me" + isNew }, lines(c.text)));
       if (c.role === "error") return log.append(el("div", { class: "bubble err" + isNew, role: "alert", text: c.text }));
       const acts = (c.actions || []).map((a, j) => el("div", { class: "act", dataset: { state: a.state }, style: `--i:${j}` },
         el("div", { class: "act-text" }, actionText(a)),
@@ -897,7 +917,9 @@
               el("button", { type: "button", class: "btn btn-primary btn-s", onclick: () => applyAction(i, j) }, a.type === "add_reminder" ? "Add" : "Apply"),
               el("button", { type: "button", class: "btn btn-ghost btn-s", onclick: () => applyAction(i, j, true) }, "Skip"))
           : el("span", { class: "act-state" + (S.ask.just === `${i}:${j}` ? " just" : ""), text: a.state === "applied" ? "✓ Done" : "Skipped" })));
-      log.append(el("div", { class: "bubble bot" + isNew }, el("div", { class: "bot-text", dir: "auto" }, richText(c.text, c.refs)), acts.length > 0 && el("div", { class: "acts" }, acts)));
+      const copies = (c.copy || []).map((b) => copyBlock(b));
+      log.append(el("div", { class: "bubble bot" + isNew + (copies.length ? " has-copy" : "") }, c.text && el("div", { class: "bot-text" }, lines(c.text, c.refs)),
+        copies.length > 0 && el("div", { class: "copies" }, copies), acts.length > 0 && el("div", { class: "acts" }, acts)));
     });
     S.ask.shown = S.ask.chat.length;
     if (S.ask.busy) log.append(el("div", { class: "bubble bot typing", "aria-label": "jdot is thinking" }, el("span"), el("span"), el("span")));

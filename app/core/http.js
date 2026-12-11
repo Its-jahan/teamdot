@@ -146,7 +146,7 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
           // names for the [[c123]] conversation links in the answer
           const refs = {};
           for (const [, n] of r.reply.matchAll(/\[\[c(\d+)\]\]/g)) { const it = store.item(n); if (it) refs[n] = it.is_group ? it.place : it.sender; }
-          store.pushChat({ role: "assistant", text: r.reply, refs, actions: r.actions.map((a) => ({ ...a, state: "proposed" })) });
+          store.pushChat({ role: "assistant", text: r.reply, copy: r.copy || [], refs, actions: r.actions.map((a) => ({ ...a, state: "proposed" })) });
         }
       } finally { asking = false; broadcast("ask", { busy: false }); }
       return send(res, 200, { chat: store.chat() });

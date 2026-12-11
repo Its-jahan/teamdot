@@ -90,9 +90,21 @@ const prompts = () => fs.readFileSync(path.join(FC, "prompts.log"), "utf8").trim
   ok((await app.evaluate(() => global.__notes.splice(0))).length === 0, "no notification from a muted conversation");
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
 
+  console.log("Text to copy comes in its own block");
+  const nBot = (await win.$$("#ask-log .bubble.bot:not(.typing)")).length;
+  await win.fill("#ask-q", "برای کارای امروز یه پرامپت بنویس که بدم کلاد"); await win.keyboard.press("Enter");
+  ok(await until(async () => (await win.$$("#ask-log .bubble.bot:not(.typing)")).length === nBot + 1 && (await win.$$("#ask-log .copy-block")).length === 1, 15000), "the prompt is in a copy block");
+  const blk = await win.evaluate(() => { const b = document.querySelector("#ask-log .copy-block"); return { title: b.querySelector(".copy-title").textContent, text: b.querySelector(".copy-text").textContent, bubble: b.closest(".bubble").querySelector(".bot-text").textContent }; });
+  ok(blk.title === "Prompt for Claude" && blk.text.startsWith("You're helping me") && !blk.bubble.includes("You're helping me"), "with its title, and not repeated in the answer");
+  ok((await win.getAttribute("#ask-log .bot-text .ln", "dir")) === "auto", "each line of the answer gets its own direction");
+  await win.click("#ask-log .copy-block .copy-btn");
+  ok(await until(async () => (await win.textContent("#ask-log .copy-btn")).includes("Copied")), "Copy button confirms");
+  ok((await app.evaluate(({ clipboard }) => clipboard.readText())) === blk.text, "the full prompt is on the clipboard");
+  await sleep(500); await win.screenshot({ path: `${SHOTS}/33-ask-copy.png` });
+
   console.log("History stays");
   await win.click("#ask-close"); await win.click("#ask-side");
-  ok(await until(async () => (await win.$$("#ask-log .bubble")).length >= 10), "chat history is kept");
+  ok(await until(async () => (await win.$$("#ask-log .bubble")).length >= 12), "chat history is kept");
   await win.click("#open-accounts");
   ok(await until(async () => (await win.textContent("#notes-list")).includes("Ale is my lead")), "notes are listed in Tempo & AI");
   await win.screenshot({ path: `${SHOTS}/32-notes-settings.png` });

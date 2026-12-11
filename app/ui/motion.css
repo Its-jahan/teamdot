@@ -88,6 +88,8 @@ dialog#alarm[open] { animation: halo 1.4s var(--ease-out) infinite; }
 .bubble.new .act { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(140ms + var(--i, 0) * 70ms); }
 .act { transition: opacity var(--d2), border-color var(--d2), background-color var(--d2); }
 .act-state.just { animation: pop var(--d3) var(--ease-spring); }
+.bubble.new .copy-block { animation: rise-sm var(--d3) var(--ease-out) 120ms both; }
+.copy-btn.copied .icon { animation: pop var(--d3) var(--ease-spring); }
 .act[data-state="applied"] { border-color: var(--good-bg); }
 .ask-suggest .chip-btn { animation: rise-sm var(--d3) var(--ease-out) both; animation-delay: calc(80ms + var(--i, 0) * 50ms); }
 .ask-send:not(:disabled):hover { transform: translateY(-1px); }

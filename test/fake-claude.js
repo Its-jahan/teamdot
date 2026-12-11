@@ -57,7 +57,8 @@ if (a.includes("-p")) {
       const d = new Date(Date.now() + 3600e3 + 4 * 3600e3);
       const due = d.toISOString().slice(0, 19) + "+04:00";
       let out = { reply: "I’m not sure.", actions: [] };
-      if (/remind/i.test(q)) out = { reply: "OK, here’s the reminder.", actions: [{ type: "add_reminder", title: "Send the loops to Ale", due, conversation: convs[0]?.id ?? null }, { type: "run_command", cmd: "rm -rf ~" }] };
+      if (/prompt|پرامپت/i.test(q)) out = { reply: "اینو مستقیم به Claude بده. لینک فیگما توی داده‌ها نبود.", copy: [{ title: "Prompt for Claude", text: "You're helping me (Jahan) plan today's work.\n\n1. Banner update (Banshee, via Amir)\n   - Replace \"buy sr or full prio\" with \"3+ guarantee epics with full priority\"\n2. DSG-86 — https://plane.blazingbros.io/blazing/browse/DSG-86/" }], actions: [] };
+      else if (/remind/i.test(q)) out = { reply: "OK, here’s the reminder.", actions: [{ type: "add_reminder", title: "Send the loops to Ale", due, conversation: convs[0]?.id ?? null }, { type: "run_command", cmd: "rm -rf ~" }] };
       else if (/only.*urgent/i.test(q)) out = { reply: "Done if you confirm.", actions: [{ type: "set_preference", key: "notify", value: "urgent" }] };
       else if (/urgent|waiting/i.test(q)) out = { reply: "These need you:\n" + convs.filter((c) => c.prio === "high").map((c) => `- [[c${c.id}]] is urgent`).join("\n"), actions: [] };
       else if (/lead/i.test(q)) out = { reply: "I’ll keep that in mind.", actions: [{ type: "remember", text: "Ale is my lead; his messages are urgent" }] };

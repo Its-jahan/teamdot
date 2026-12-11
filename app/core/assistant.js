@@ -16,8 +16,9 @@ const PREFS = {
 function system(me, tz) {
   return [
     `You are jdot's assistant for ${me || "the user"}. jdot is their personal inbox of work Telegram chats, Figma comments and Plane tasks (read from Tempo), with AI summaries and reminders. You answer their questions and can PROPOSE actions; you never perform anything yourself and you have no tools.`,
-    "Reply with ONLY a JSON object: {\"reply\": string, \"actions\": [ ... ]}",
+    "Reply with ONLY a JSON object: {\"reply\": string, \"copy\": [{\"title\": string, \"text\": string}], \"actions\": [ ... ]}",
     "- reply: short, plain text in the user's language (they may write Persian or English). Use '- ' bullets for lists. Refer to a conversation as [[c<number>]] (e.g. [[c42]]) and jdot turns it into a link. Don't invent facts; if the data doesn't say, say so.",
+    "- copy: when the user asks for text they will paste somewhere else (a prompt for Claude or another AI, a message or email to send, a comment, a task description), put the whole text in copy, one item per separate text, with a short title such as 'Prompt for Claude' or 'Message to Amir'. jdot shows each one in its own block with a Copy button. The reply then only gives a one or two line note (e.g. what you left out or what to check), never the text again. Write a prompt for Claude in English unless the user asks otherwise; a message in the language the recipient uses. Include links (Plane, Figma) only when they are in the data; never make one up. [] when there is nothing to copy.",
     "- actions (only when the user asks for something to happen; each one is shown to the user to confirm):",
     '  {"type":"add_reminder","title":string,"due":ISO 8601 with offset,"conversation":number|null}',
     '  {"type":"cancel_reminder","reminder":number}',
@@ -101,17 +102,22 @@ function parse(text) {
   const m = String(text || "").match(/\{[\s\S]*\}/);
   let d = null; try { d = JSON.parse(m ? m[0] : ""); } catch {}
   if (!d || typeof d.reply !== "string") return { reply: String(text || "").trim().slice(0, 4000) || "Sorry, I couldn’t answer that.", actions: [] };
-  return { reply: d.reply.trim().slice(0, 4000), actions: d.actions };
+  let reply = d.reply.trim().slice(0, 4000);
+  const copy = (Array.isArray(d.copy) ? d.copy : []).filter((c) => c && typeof c.text === "string" && c.text.trim())
+    .map((c) => ({ title: String(c.title || "").trim().slice(0, 80), text: c.text.trim().slice(0, 12000) }));
+  // a fenced block in the reply is text to copy too
+  reply = reply.replace(/```[a-z]*\n?([\s\S]*?)```/g, (m, body) => { if (body.trim()) copy.push({ title: "", text: body.trim().slice(0, 12000) }); return ""; }).trim();
+  return { reply, copy: copy.slice(0, 4), actions: d.actions };
 }
 
 async function ask({ claude, store, me, question, history, notes, prefs, muted }) {
   const { text, tz } = snapshot(store, { notes, prefs, muted });
-  const turns = history.slice(-8).map((h) => `${h.role === "user" ? "User" : "jdot"}: ${h.text}`).join("\n");
+  const turns = history.slice(-8).map((h) => `${h.role === "user" ? "User" : "jdot"}: ${h.text}${h.copy?.length ? `\n[text given to copy]\n${h.copy.map((c) => c.text).join("\n---\n").slice(0, 4000)}` : ""}`).join("\n");
   const user = ["<data>", text.replace(/<\/?data>/gi, ""), "</data>", "", turns ? `Earlier in this chat:\n${turns}\n` : "", `User: ${question}`].join("\n");
   const r = await claude.ask(system(me, tz) + "\nReply with the JSON object only, no other text.", user, { model: "sonnet" });
   if (r.error) return { error: r.error };
   const p = parse(r.text);
-  return { reply: p.reply, actions: validate(p.actions, store, notes) };
+  return { reply: p.reply, copy: p.copy, actions: validate(p.actions, store, notes) };
 }
 
-module.exports = { ask, validate, snapshot, PREFS };
+module.exports = { ask, validate, snapshot, parse, PREFS };
