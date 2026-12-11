@@ -143,9 +143,11 @@
     return diff === 0 ? T("Today") : diff === 1 ? T("Yesterday") : dayFmt2.format(d);
   }
   const spanText = (d) => { const a = timeFmt2.format(new Date((d.first || d.created) * 1000)), b = timeFmt2.format(new Date(d.created * 1000)); return `${dayLabel(d.created)} · ${a === b ? a : `${a}–${b}`}`; };
+  // two letters (Amir Baqian → AB) so people with the same first letter stay apart
+  const initials2 = (n) => { const w = String(n || "").trim().split(/\s+/).filter(Boolean); return ((w[0]?.[0] || "") + (w.length > 1 ? w[w.length - 1][0] : w[0]?.[1] || "")).toUpperCase() || "?"; };
   function faces(people, max = 4) {
     const list = people || [];
-    return el("span", { class: "faces", "aria-hidden": "true" }, list.slice(0, max).map((n) => el("span", { class: "face", title: n, text: initial(n) })),
+    return el("span", { class: "faces", "aria-hidden": "true" }, list.slice(0, max).map((n) => el("span", { class: "face", title: n, text: initials2(n) })),
       list.length > max && el("span", { class: "face more", text: `+${list.length - max}` }));
   }
   // Persian summaries read right to left even when they start with a Latin name (Amir, DSG-66…)
@@ -169,7 +171,7 @@
   }
   function whyChip(it) {
     if (!it.is_group || !it.for_me) return null;
-    return el("span", { class: "chip why-chip" }, icon("i-at"), it.why || "For you");
+    return el("span", { class: "chip why-chip" }, icon("i-at"), it.why_ai ? el("span", { dir: sumDir(), text: it.why }) : it.why || "For you");
   }
 
   // ── sign in with Tempo ──
@@ -470,7 +472,7 @@
         el("p", { class: "ai-pending" }, on ? "Claude couldn’t summarize this chat, so the messages are below." : "Connect Claude and every chat is summarized here, so you don’t have to read the messages. ",
           !on && el("button", { type: "button", class: "link", onclick: openSettings }, "Connect Claude")));
     }
-    const why = !d.is_group ? (d.source === "figma" ? "Comment for you" : "Direct chat") : d.for_me ? d.why || "For you" : "Not aimed at you";
+    const why = !d.is_group ? (d.source === "figma" ? "Comment for you" : "Direct chat") : d.for_me ? (d.why_ai ? el("span", { dir: sumDir(), text: d.why }) : d.why || "For you") : "Not aimed at you";
     return el("section", { class: "card sum-card" + (d.updating ? " is-updating" : ""), "aria-label": "Summary" },
       el("div", { class: "sum-top" },
         el("p", { class: "card-label" }, icon("i-spark"), "Summary"),

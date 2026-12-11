@@ -139,6 +139,8 @@ dialog#alarm[open] { animation: halo 1.4s var(--ease-out) infinite; }
 #detail.enter .sum-points li:nth-child(2) { --j: 1; } #detail.enter .sum-points li:nth-child(3) { --j: 2; }
 #detail.enter .sum-points li:nth-child(4) { --j: 3; } #detail.enter .sum-points li:nth-child(5) { --j: 4; } #detail.enter .sum-points li:nth-child(6) { --j: 5; }
 #detail.enter .sum-foot .face { animation: pop var(--d3) var(--ease-spring) both; animation-delay: 300ms; }
+#detail.enter .sum-foot .face:nth-child(2) { animation-delay: 340ms; } #detail.enter .sum-foot .face:nth-child(3) { animation-delay: 380ms; }
+#detail.enter .sum-foot .face:nth-child(4) { animation-delay: 420ms; } #detail.enter .sum-foot .face:nth-child(5) { animation-delay: 460ms; }
 #detail.enter .why-chip { animation: pop var(--d3) var(--ease-spring) 120ms both; }
 .shot-pin { animation: pin-pulse 1.6s var(--ease-out) infinite; }
 #detail.enter .shot-frame img { animation: fade var(--d4) var(--ease-out) both; }

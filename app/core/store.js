@@ -107,6 +107,7 @@ class Store {
       summary: s ? s.summary : "", headline: s?.headline || "", points: s?.points || [],
       for_me: direct || !!hit || !!s?.ai_for_me,
       why: direct ? "" : hit ? (hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
+      why_ai: !direct && !hit && !!s?.ai_for_me && !!s.ai_why,
       people, first: all[0].created, day: Store.day(latest.created),
       tasks: [...new Set([...(s?.tasks || []), ...all.flatMap((i) => i.tasks || [])])].slice(0, 8),
       count: open.length || all.length, total: all.length,
