@@ -165,7 +165,10 @@ class Store {
   setConv(id, patch) {
     const it = this.item(id); if (!it) return;
     const key = Store.convKey(it);
-    for (const i of this.convItems(key)) Object.assign(i, patch, { updated: Date.now() / 1000 });
+    const now = Date.now() / 1000;
+    // when it was marked done (Ask jdot uses it: a task finished here isn't a to-do any more)
+    const extra = patch.status === "done" ? { done_at: now } : patch.status === "open" ? { done_at: 0 } : {};
+    for (const i of this.convItems(key)) Object.assign(i, patch, extra, { updated: now });
     if (patch.status === "done") { const ids = new Set(this.convItems(key).map((i) => i.id)); this.closeRequests((r) => ids.has(r.item_id)); }
     this.save();
   }
