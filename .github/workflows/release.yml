@@ -19,6 +19,10 @@ on:
       notes:
         description: "What changed (shown on the update screen)"
         required: false
+      mac_runner:
+        description: "Mac build machine. If GitHub has no Apple Silicon machines free (job 'not acquired'), use macos-15-intel: it still builds both Apple Silicon and Intel apps"
+        required: false
+        default: macos-latest
   push:
     tags: ["v*"]
 
@@ -34,7 +38,7 @@ env:
 
 jobs:
   mac:
-    runs-on: macos-latest
+    runs-on: ${{ github.event.inputs.mac_runner || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
