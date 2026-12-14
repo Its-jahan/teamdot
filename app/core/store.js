@@ -5,6 +5,7 @@ const fs = require("fs");
 const path = require("path");
 const { unrelated } = require("./ai");
 
+const PARK_SECONDS = Number(process.env.TEAMDOT_PARK_SECONDS) || 24 * 3600;
 const EMPTY = () => ({ v: 1, nextId: 1, nextRid: 1, items: [], reminders: [], kv: {} });
 const MAX_ITEMS = 5000;
 
@@ -18,7 +19,11 @@ class Store {
     } catch { /* first run or unreadable: start empty */ }
     this.byTempo = new Map(this.d.items.filter((i) => i.tempo_id).map((i) => [i.tempo_id, i]));
     this._t = null;
+    // signed out less than a day ago: that person's data is set aside in a separate file (see park)
+    this.parkedAt = null;
+    try { this.parkedAt = JSON.parse(fs.readFileSync(this.parkFile, "utf8")).at || null; } catch {}
   }
+  get parkFile() { return this.file.replace(/\.json$/, "") + ".parked.json"; }
 
   // writes are batched and atomic (tmp file + rename) so a crash never leaves half a file
   save(now = false) {
@@ -48,7 +53,7 @@ class Store {
       status: f.resolved ? "done" : "open", read: f.resolved ? 1 : 0, notes: [],
       comment_id: f.comment_id || "", resolved: !!f.resolved,
       // is it aimed at this person: a direct chat, or a group message that names, @mentions or replies to them
-      for_me: !!f.for_me, why_me: f.why_me || "", reply_to: f.reply_to || "", tasks: f.tasks || [],
+      for_me: !!f.for_me, why_me: f.why_me || "", reply_to: f.reply_to || "", tasks: f.tasks || [], meet: f.meet ? 1 : 0,
       // Figma: render of the frame the comment is pinned on (cropped around the pin once downloaded → shot)
       image_url: f.image_url || "", pin: f.pin || null, image_scale: f.image_scale || 1, node_id: f.node_id || "", shot: null,
     };
@@ -107,7 +112,7 @@ class Store {
       priority: known ? known.priority : ready ? (all.find((i) => i.priority !== "pending") || latest).priority : "pending",
       summary: s ? s.summary : "", headline: s?.headline || "", points: (s?.points || []).filter((p) => !unrelated(p)),
       for_me: direct || !!hit || !!s?.ai_for_me,
-      why: direct ? "" : hit ? (hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
+      why: direct ? "" : hit ? (hit.why_me === "meeting" ? "Team meeting" : hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
       why_ai: !direct && !hit && !!s?.ai_for_me && !!s.ai_why,
       // Claude found nothing the person needs to do or know (small talk, "ok", thanks): kept in All, not in Open
       // (summaries from before 2.9.4 have no needs_me: low-priority small talk counts as nothing)
@@ -229,8 +234,8 @@ class Store {
   updateChat(i, patch) { const c = this.chat(); if (c[i]) { c[i] = { ...c[i], ...patch }; this.set("chat", c); } return c[i]; }
 
   // ── reminders: scheduled -> fired (ringing until dismissed) -> done | cancelled ──
-  addReminder({ item_id, title, kind = "other", due, fire_at, auto = 1 }) {
-    const r = { id: this.d.nextRid++, item_id: item_id || null, title, kind, due, fire_at: fire_at ?? due, status: "scheduled", auto, created: Date.now() / 1000 };
+  addReminder({ item_id, title, kind = "other", due, fire_at, auto = 1, team = 0 }) {
+    const r = { id: this.d.nextRid++, item_id: item_id || null, title, kind, due, fire_at: fire_at ?? due, status: "scheduled", auto, created: Date.now() / 1000, ...(team ? { team: 1 } : {}) };
     this.d.reminders.push(r);
     this.save();
     return r;
@@ -246,6 +251,48 @@ class Store {
 
   // signing out or into a different Tempo account must never show the previous person's data
   wipe() { this.d = EMPTY(); this.byTempo = new Map(); this.save(true); this.onWipe?.(); }
+
+  // ── sign-out keeps a person's data for a day: if they sign back in by then, it's all there again ──
+  // The data moves out of the live store (nothing is shown, nothing rings while signed out) into a side file.
+  park(now = Date.now() / 1000) {
+    clearTimeout(this._t);
+    if (this.d.items.length || this.d.reminders.length || Object.keys(this.d.kv).length) {
+      const tmp = this.parkFile + ".tmp";
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(tmp, JSON.stringify({ at: now, account: this.get("account") || "", d: this.d }));
+      fs.renameSync(tmp, this.parkFile);
+      this.parkedAt = now;
+    }
+    this.d = EMPTY(); this.byTempo = new Map(); this.save(true);
+  }
+  // signing in: the same account within the day gets its data back; anyone else (or later) never sees it
+  unpark(account, now = Date.now() / 1000, maxAge = PARK_SECONDS) {
+    let p = null;
+    try { p = JSON.parse(fs.readFileSync(this.parkFile, "utf8")); } catch {}
+    if (!p) return false;
+    const mine = account && p.account && p.account === account && now - p.at < maxAge && p.d && Array.isArray(p.d.items);
+    if (!mine) { this.dropParked(); return false; }
+    // anything that arrived since sign-in (normally nothing) is kept on top
+    const fresh = this.d; this.d = Object.assign(EMPTY(), p.d);
+    for (const it of fresh.items) if (!it.tempo_id || !this.d.items.some((x) => x.tempo_id === it.tempo_id)) this.d.items.push({ ...it, id: this.d.nextId++ });
+    this.byTempo = new Map(this.d.items.filter((i) => i.tempo_id).map((i) => [i.tempo_id, i]));
+    this.save(true);
+    try { fs.unlinkSync(this.parkFile); } catch {}
+    this.parkedAt = null;
+    return true;
+  }
+  dropParked() {
+    const had = this.parkedAt != null || fs.existsSync(this.parkFile);
+    try { fs.unlinkSync(this.parkFile); } catch {}
+    this.parkedAt = null;
+    // the Figma crops belong to the parked data; only clear them when nobody's data is live
+    if (had && !this.d.items.length) this.onWipe?.();
+  }
+  // a day after sign-out the set-aside data is deleted for good
+  expireParked(now = Date.now() / 1000, maxAge = PARK_SECONDS) {
+    if (this.parkedAt != null && now - this.parkedAt >= maxAge) { this.dropParked(); return true; }
+    return false;
+  }
 }
 
 module.exports = { Store };

@@ -3,6 +3,7 @@
 "use strict";
 const { EventEmitter } = require("events");
 const ai = require("./ai");
+const meeting = require("./meeting");
 const { Store } = require("./store");
 
 const sleep = (ms, signal) => new Promise((res) => { const t = setTimeout(res, ms); signal?.addEventListener("abort", () => { clearTimeout(t); res(); }, { once: true }); });
@@ -67,6 +68,7 @@ class Engine extends EventEmitter {
         if (!this.running) break;
         if (e.status === 401 || e.status === 403) {
           this.tempo.signOut();
+          this.store.park(this.now());
           this.setState({ tempo: "signed_out", error: "Your Tempo sign-in expired. Sign in again." });
           this.emit("auth", { signedIn: false });
           continue;
@@ -163,12 +165,15 @@ class Engine extends EventEmitter {
     if (!String(ev.body || ev.subject).trim()) return null;
     const fromTempo = !!(ev.priority && ev.summary);
     const hasAI = this.provider() !== "off" && !fromTempo;
-    const why = this.addressed(ev);
+    // a Meet link is for everyone: the team meeting concerns this person whoever it was sent to
+    const meet = meeting.isMeetLink(`${ev.subject || ""} ${ev.body || ""}`);
+    const why = this.addressed(ev) || (meet ? "meeting" : "");
     const it = this.store.addItem({
-      ...ev, for_me: !!why, why_me: why, tasks: ai.findTasks(`${ev.subject || ""} ${ev.body || ""}`, this.planeProjects()),
+      ...ev, for_me: !!why, why_me: why, meet: meet ? 1 : 0, tasks: ai.findTasks(`${ev.subject || ""} ${ev.body || ""}`, this.planeProjects()),
       summary: ev.summary || "",
-      priority: fromTempo ? ev.priority : hasAI ? "pending" : ev.priority || "unknown",
+      priority: fromTempo ? (meet ? "high" : ev.priority) : hasAI ? "pending" : meet ? "high" : ev.priority || "unknown",
     });
+    if (meet) this.linkTeamMeeting(it.id);
     // the backlog from the first sync is filed quietly: no notifications, already read
     const quiet = initial || this.now() - it.created > 15 * 60;
     if (initial) this.store.update(it.id, { read: 1 });
@@ -325,6 +330,13 @@ class Engine extends EventEmitter {
       }
       // in a group that isn't for this person, nothing becomes their request or reminder
       if (last.is_group && !t.for_me && !items.some((i) => i.for_me)) { t.requests = []; t.reminders = []; }
+      // the team meeting is everyone's and urgent until it's over; its alarm is the daily team reminder, not a second one
+      const meetNow = items.some((i) => i.meet) || (this.store.convItems(key).some((i) => i.meet) && this.now() < (meeting.today(this.now()) || 0) + 3600);
+      if (meetNow) {
+        t.for_me = true; t.needs_me = true; t.priority = "high"; t.why = t.why || "Team meeting";
+        const team = meeting.today(this.now()) || meeting.next(this.now());
+        t.reminders = t.reminders.filter((r) => !(r.kind === "meeting" && Math.abs(r.due - team) <= 3600));
+      }
 
       // one summary per conversation: it goes on the newest message; the others just get the priority
       const known = this.planeProjects(), learned = t.tasks.map((x) => x.split("-")[0]).filter((p) => !known.includes(p));
@@ -362,7 +374,30 @@ class Engine extends EventEmitter {
   }
 
   // ── reminders ──
+  // the daily team meeting (workdays 17:00 Yerevan): one reminder per meeting that rings right at the start
+  ensureTeamMeeting() {
+    if (process.env.TEAMDOT_NO_TEAM_MEETING) return;
+    const due = meeting.next(this.now() - 10 * 60);
+    if (!due) return;
+    const made = this.store.get("team_meetings", []);
+    if (made.includes(due)) return;
+    // the conversation with today's Meet link, if it came already, so the alarm can open it
+    const link = [...this.store.d.items].reverse().find((i) => i.meet && Math.abs(i.created - due) < 12 * 3600);
+    this.store.addReminder({ item_id: link ? link.id : null, title: meeting.TEAM.title, kind: "meeting", due, fire_at: due, team: 1 });
+    this.store.set("team_meetings", [...made, due].slice(-20));
+    this.emit("reminders", {});
+  }
+  // a Meet link arrived: today's team reminder opens that conversation
+  linkTeamMeeting(itemId) {
+    // the meeting this link is for: one that's on now or starts within 12 hours
+    const now = this.now();
+    const r = this.store.d.reminders.filter((x) => x.team && (x.status === "scheduled" || x.status === "fired") && x.due > now - 3600 && x.due < now + 12 * 3600).sort((a, b) => a.due - b.due)[0];
+    if (r && !r.item_id) { this.store.setReminder(r.id, { item_id: itemId }); this.emit("reminders", {}); }
+  }
   checkReminders() {
+    try { this.store.expireParked(this.now()); } catch {}
+    if (!this.tempo.signedIn) return;
+    try { this.ensureTeamMeeting(); } catch {}
     for (const r of this.store.due(this.now())) {
       this.store.setReminder(r.id, { status: "fired" });
       this.emit("reminder", this.reminderEvent(r.id));
@@ -371,7 +406,7 @@ class Engine extends EventEmitter {
   reminderEvent(rid) {
     const r = this.store.reminder(rid) || {};
     const it = r.item_id ? this.store.item(r.item_id) : null;
-    return { id: rid, item_id: r.item_id, title: r.title, kind: r.kind, due: r.due, sender: it?.sender || "", summary: it?.summary || "", item_created: it?.created || null };
+    return { id: rid, item_id: r.item_id, title: r.title, kind: r.kind, team: !!r.team, due: r.due, sender: it?.sender || "", summary: it?.summary || "", item_created: it?.created || null };
   }
   firedReminders() { return this.store.upcoming().filter((r) => r.status === "fired").map((r) => this.reminderEvent(r.id)); }
 

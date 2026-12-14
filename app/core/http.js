@@ -67,7 +67,7 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
       catch (e) { return err(res, e.status === 401 || e.status === 403 ? 401 : 502, e.status === 401 || e.status === 403 ? "Tempo didn't accept that token." : `Couldn't reach Tempo: ${e.message}`); }
     }
     if (p === "/api/auth/signout" && m === "POST") {
-      tempo.signOut(); store.wipe(); engine.kick(); engine.setState({ tempo: "signed_out", error: "" });
+      tempo.signOut(); store.park(); engine.kick(); engine.setState({ tempo: "signed_out", error: "" });
       broadcast("auth", { signedIn: false });
       return send(res, 200, { ok: true });
     }
@@ -271,7 +271,9 @@ function createServer({ uiDir, store, tempo, engine, settings, shots, version, o
   function afterLogin(user) {
     // a different Tempo account on this computer starts from an empty inbox
     const who = (user.email || user.name || "").toLowerCase();
-    if (store.get("account") && store.get("account") !== who) store.wipe();
+    // the same person back within a day after signing out gets their messages back; anyone else starts empty
+    const back = store.unpark(who);
+    if (!back && store.get("account") && store.get("account") !== who) store.wipe();
     store.set("account", who);
     engine.setState({ tempo: "connecting", error: "" });
     engine.kick();

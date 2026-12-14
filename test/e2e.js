@@ -27,7 +27,7 @@ function installFakeClaude() {
 async function launch() {
   const app = await _electron.launch({
     executablePath: require(path.join(APP, "node_modules/electron")), args: [APP, "--no-sandbox"],
-    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: FCBIN, FAKE_CLAUDE_DIR: FC },
+    env: { ...process.env, TEAMDOT_SKIP_ONBOARDING: "1", TEAMDOT_NO_TEAM_MEETING: "1", TEAMDOT_USER_DATA: DATA, TEAMDOT_TEMPO_BASE: MOCK, TEAMDOT_UPDATE_API: MOCK, TEAMDOT_TEST_BROWSER: "1", TEAMDOT_POLL_SECONDS: "1", TEAMDOT_WAIT_SECONDS: "1", TEAMDOT_QUIET_SECONDS: "2", TEAMDOT_CLAUDE_BIN: FCBIN, FAKE_CLAUDE_DIR: FC },
   });
   // record desktop notifications from the main process
   await app.evaluate(({ Notification }) => { global.__notes = []; Notification.isSupported = () => true; const show = Notification.prototype.show; Notification.prototype.show = function () { global.__notes.push({ title: this.title, body: this.body, silent: this.silent }); return show.call(this); }; });
@@ -218,6 +218,16 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   // the restarted mock has no tokens; expected: sign-in expired -> login screen
   ok(await until(() => win.isVisible("#login"), 20000), "when Tempo no longer accepts the sign-in, the app asks to sign in again");
 
+  console.log("Signed out less than a day ago: the same person gets everything back");
+  ok(!(await rows(win)).length || !(await win.isVisible("#app")), "while signed out nothing is shown");
+  ok((await (await win.evaluate(() => fetch("/api/reminders").then((r) => r.json()))).reminders.length) === 0, "while signed out no reminder can ring");
+  await get("/mock/login-as?u=jahan");
+  await win.click("#l-start");
+  ok(await until(() => win.isVisible("#app")), "Jahan signs in again");
+  ok(await until(async () => (await rows(win)).some((t) => t.includes("Ale"))), "his messages are back right away", JSON.stringify(await rows(win)));
+  await win.click("#me-btn"); await win.click("#logout"); await win.click("#me-btn"); await win.click("#logout");
+  ok(await until(() => win.isVisible("#login")), "Jahan signs out");
+
   console.log("Another person on the same computer");
   await get("/mock/login-as?u=amir");
   await post("/mock/push", { user: "amir", event: { source: "telegram", chat: { type: "private" }, sender: { name: "Mahsa" }, text: "Amir: new sizes ready" } });
@@ -240,6 +250,8 @@ const rows = (win) => win.$$eval("#list .row", (rs) => rs.map((r) => r.textConte
   await win.fill("#l-token", tok);
   await win.click("#l-token-go");
   ok(await until(() => win.isVisible("#app")), "token sign-in works");
+  await sleep(1500);
+  ok(!(await rows(win)).some((t) => t.includes("Mahsa") && t.includes("new sizes")), "Amir's messages are never shown to Jahan", JSON.stringify(await rows(win)));
 
   console.log("Local API is locked to the app");
   const port = new URL(win.url()).port;

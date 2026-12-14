@@ -67,7 +67,7 @@
     "Nothing {name} asked for is pending.": "از خواسته‌های {name} چیزی نمانده.", "Nothing found — connect Claude so jdot can pick out what people ask you for.": "چیزی پیدا نشد. Claude را وصل کنید تا jdot خواسته‌ها را پیدا کند.",
     "Copy “you’re good to go” message": "کپی پیام «you’re good to go»", "Copied. Paste it in your chat with ": "کپی شد. در چت با این شخص بچسبانید: ",
     "Couldn’t copy. Try again.": "کپی نشد. دوباره امتحان کنید.", "Done in the last 2 weeks ({n})": "انجام‌شده در ۲ هفته‌ی اخیر ({n})",
-    "Open chat": "باز کردن گفتگو", "Open message": "باز کردن پیام", "Open messages": "پیام‌های باز", "Couldn’t load people. Try again.": "آدم‌ها بارگذاری نشدند. دوباره امتحان کنید.",
+    "Open chat": "باز کردن گفتگو", "Open message": "باز کردن پیام", "Team meeting": "جلسه‌ی تیم", "Open messages": "پیام‌های باز", "Couldn’t load people. Try again.": "آدم‌ها بارگذاری نشدند. دوباره امتحان کنید.",
     "That didn’t work. Try again.": "نشد. دوباره امتحان کنید.", "Couldn’t load messages. Try again.": "پیام‌ها بارگذاری نشدند. دوباره امتحان کنید.",
     // ── reminders and alarm ──
     "Remind me": "یادم بینداز", "Remind me:": "یادم بینداز:", "In 1 hour": "یک ساعت دیگر", "Tonight 21:00": "امشب ۲۱:۰۰", "Tomorrow 10:00": "فردا ۱۰:۰۰",
@@ -90,7 +90,7 @@
     "Notify me about every message": "برای هر پیام خبرم کن", "Notify me only about urgent messages": "فقط برای پیام‌های فوری خبرم کن", "Turn notifications off": "خاموش کردن نوتیفیکیشن",
     "Turn the urgent sound off": "خاموش کردن صدای فوری", "Turn the urgent sound on": "روشن کردن صدای فوری",
     "Sign out": "خروج", "Sign out of Tempo": "خروج از Tempo", "Sync now": "همگام‌سازی", "Syncing with Tempo…": "همگام‌سازی با Tempo…",
-    "Signing out removes your messages and reminders from this computer. Click Sign out again to confirm.": "خروج، پیام‌ها و یادآورهای شما را از این کامپیوتر پاک می‌کند. برای تأیید دوباره «خروج» را بزنید.",
+    "After you sign out, your messages and reminders stay on this computer for one day, then they’re deleted. Click Sign out again to confirm.": "بعد از خروج، پیام‌ها و یادآورهای شما یک روز روی این کامپیوتر می‌مانند و بعد پاک می‌شوند. برای تأیید دوباره «خروج» را بزنید.",
     "Urgent — Test · jdot": "فوری — آزمایش · jdot", "Notification": "نوتیفیکیشن",
     "Can’t reach Tempo: {e}. Click to try now.": "Tempo در دسترس نیست: {e}. برای امتحان دوباره کلیک کنید.", "Last synced {t}. Click to sync now.": "آخرین همگام‌سازی {t}. برای همگام‌سازی کلیک کنید.",
     "Can’t reach Tempo right now. jdot keeps trying; anything that arrives meanwhile will show up once it’s back.": "الان به Tempo دسترسی نیست. jdot مدام امتحان می‌کند؛ هر چه در این فاصله برسد بعداً می‌آید.",

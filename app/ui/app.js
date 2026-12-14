@@ -678,7 +678,7 @@
   function confirmSignOut() {
     if (Date.now() - soArmed < 4000) { soArmed = 0; return true; }
     soArmed = Date.now();
-    toast("Signing out removes your messages and reminders from this computer. Click Sign out again to confirm.");
+    toast("After you sign out, your messages and reminders stay on this computer for one day, then they’re deleted. Click Sign out again to confirm.");
     return false;
   }
   $("#logout").addEventListener("click", () => { toggleMenu(false); signOut(); });
@@ -712,7 +712,7 @@
     const ul = $("#rem-list");
     if (!S.reminders.length) { ul.replaceChildren(el("li", { class: "rem-empty", text: S.me?.ai?.provider && S.me.ai.provider !== "off" ? "No upcoming reminders. When a message mentions a time — “I’ll call you in an hour”, “send it by tonight” — jdot sets one automatically." : "No upcoming reminders. Use “Remind me” on any message. With AI turned on, jdot also sets them automatically from times people mention." })); return; }
     ul.replaceChildren(...S.reminders.map((r) => el("li", { class: "rem", dataset: { status: r.status } },
-      el("span", { class: "rem-title", dir: "auto", text: r.title }),
+      el("span", { class: "rem-title", dir: "auto", text: r.team ? T(r.title) : r.title }),
       el("span", { class: "rem-actions" },
         r.item_id && el("button", { class: "btn btn-ghost btn-s", type: "button", onclick: () => { toggleRem(false); select(r.item_id); } }, "Open it"),
         el("button", { class: "btn btn-s", type: "button", onclick: () => reminderAction(r.id, "cancel") }, "Cancel")),
@@ -733,7 +733,7 @@
   }
   function reminderCard(d) {
     const rows = (d.reminders || []).map((r) => el("li", { class: "rem", dataset: { status: r.status } },
-      el("span", { class: "rem-title", dir: "auto", text: r.title }),
+      el("span", { class: "rem-title", dir: "auto", text: r.team ? T(r.title) : r.title }),
       el("span", { class: "rem-actions" }, el("button", { class: "btn btn-s", type: "button", onclick: () => reminderAction(r.id, "cancel") }, "Cancel")),
       el("span", { class: "rem-when", text: remWhen(r) })));
     const at = (h, m, addDays = 0) => { const t = new Date(); t.setDate(t.getDate() + addDays); t.setHours(h, m, 0, 0); return t.getTime() / 1000; };
@@ -768,7 +768,7 @@
     if (alarmCurrent) { alarmQueue.push(r); return; }
     alarmCurrent = r;
     $("#alarm-kicker").textContent = r.kind === "call" ? "Call" : r.kind === "deadline" ? "Deadline" : r.kind === "meeting" ? "Meeting" : "Reminder";
-    $("#alarm-title").textContent = r.title;
+    $("#alarm-title").textContent = r.team ? T(r.title) : r.title;
     const late = r.due * 1000 < Date.now() - 60000;
     $("#alarm-when").textContent = late ? T("Was due {t}", { t: when(r.due) }) : `${when(r.due)} · ${until(r.due)}`;
     $("#alarm-body").textContent = r.summary ? `${r.sender ? T("{name}’s message", { name: r.sender }) : T("Message")}${r.item_created ? " " + T("at {t}", { t: timeFmt.format(new Date(r.item_created * 1000)) }) : ""}: ${r.summary}` : "";
@@ -777,7 +777,7 @@
     $("#alarm-done").focus();
     ring();
     const body = late ? T("Was due {t}", { t: when(r.due) }) : `${when(r.due)} · ${until(r.due)}`;
-    if (desk?.alarm) desk.alarm({ id: r.item_id || 0, title: T("Reminder: {t}", { t: r.title }), body });
+    if (desk?.alarm) desk.alarm({ id: r.item_id || 0, title: T("Reminder: {t}", { t: r.team ? T(r.title) : r.title }), body });
   }
   function closeAlarm(id) {
     if (alarmCurrent && id !== undefined && alarmCurrent.id !== id) { const i = alarmQueue.findIndex((x) => x.id === id); if (i >= 0) alarmQueue.splice(i, 1); return; }
