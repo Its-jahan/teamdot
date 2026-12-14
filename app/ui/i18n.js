@@ -40,7 +40,7 @@
     "Group": "گروه", "Group chat": "چت گروهی", "Message": "پیام", "Messages": "پیام‌ها",
     "Today": "امروز", "Yesterday": "دیروز", "Tomorrow": "فردا", "just now": "همین الان", "now": "الان", "in {n} min": "{n} دقیقه‌ی دیگر",
     // ── conversation ──
-    "Back to list": "برگشت به لیست", "Back to people": "برگشت به آدم‌ها", "Pick a conversation": "یک گفتگو انتخاب کنید", "Pick a person": "یک نفر را انتخاب کنید",
+    "Back to list": "برگشت به لیست", "Back to people": "برگشت به آدم‌ها", "Pick a conversation": "یک گفتگو انتخاب کنید", "Pick a person": "یک نفر را انتخاب کنید", "No message selected": "پیامی انتخاب نشده", "Pick a message from the list. New messages appear automatically.": "یک پیام از لیست انتخاب کنید. پیام‌های تازه خودشان اینجا می‌آیند.",
     "Its summary and messages show up here.": "خلاصه‌اش اینجا نشان داده می‌شود.", "See everything they asked you for, and what’s still pending.": "همه‌ی چیزهایی که از شما خواسته و آنچه هنوز مانده.",
     "Couldn’t open this message": "این گفتگو باز نشد", "It may have been removed. Pick another one.": "شاید حذف شده باشد. یکی دیگر را انتخاب کنید.",
     "Open in Telegram": "باز کردن در تلگرام", "Open in Figma": "باز کردن در فیگما", "Open in Plane": "باز کردن در Plane", "Open original": "باز کردن اصل پیام",
@@ -67,7 +67,7 @@
     "Nothing {name} asked for is pending.": "از خواسته‌های {name} چیزی نمانده.", "Nothing found — connect Claude so jdot can pick out what people ask you for.": "چیزی پیدا نشد. Claude را وصل کنید تا jdot خواسته‌ها را پیدا کند.",
     "Copy “you’re good to go” message": "کپی پیام «you’re good to go»", "Copied. Paste it in your chat with ": "کپی شد. در چت با این شخص بچسبانید: ",
     "Couldn’t copy. Try again.": "کپی نشد. دوباره امتحان کنید.", "Done in the last 2 weeks ({n})": "انجام‌شده در ۲ هفته‌ی اخیر ({n})",
-    "Open chat": "باز کردن گفتگو", "Open messages": "پیام‌های باز", "Couldn’t load people. Try again.": "آدم‌ها بارگذاری نشدند. دوباره امتحان کنید.",
+    "Open chat": "باز کردن گفتگو", "Open message": "باز کردن پیام", "Open messages": "پیام‌های باز", "Couldn’t load people. Try again.": "آدم‌ها بارگذاری نشدند. دوباره امتحان کنید.",
     "That didn’t work. Try again.": "نشد. دوباره امتحان کنید.", "Couldn’t load messages. Try again.": "پیام‌ها بارگذاری نشدند. دوباره امتحان کنید.",
     // ── reminders and alarm ──
     "Remind me": "یادم بینداز", "Remind me:": "یادم بینداز:", "In 1 hour": "یک ساعت دیگر", "Tonight 21:00": "امشب ۲۱:۰۰", "Tomorrow 10:00": "فردا ۱۰:۰۰",

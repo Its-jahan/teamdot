@@ -65,6 +65,8 @@
       else if (k === "text") n.textContent = v;
       else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
       else if (k === "dataset") Object.assign(n.dataset, v);
+      // inline style attributes are blocked by the page’s CSP (style-src 'self'); set them through CSSOM instead
+      else if (k === "style") String(v).split(";").forEach((d) => { const i = d.indexOf(":"); if (i > 0) n.style.setProperty(d.slice(0, i).trim(), d.slice(i + 1).trim()); });
       else n.setAttribute(k, v === true ? "" : v);
     }
     for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
@@ -398,7 +400,7 @@
       el("div", { class: "d-title" },
         el("button", { class: "btn btn-ghost btn-s back", type: "button", onclick: goBack }, icon("i-back"), "Back to people"),
         el("div", { class: "person-head" }, el("span", { class: "p-avatar big", "aria-hidden": "true", text: initial(d.name) }),
-          el("div", {}, el("h2", { tabindex: "-1", dir: "auto", text: d.name }),
+          el("div", {}, el("h2", { tabindex: "-1", dir: "auto", title: d.name, text: d.name }),
             el("p", { class: "d-meta-text", text: d.open.length ? T(d.open.length === 1 ? "{n} thing waiting on you" : "{n} things waiting on you", { n: d.open.length }) : "Nothing pending" })))))];
     if (d.open.length && S.goodShown === d.name) S.goodShown = null;
     if (d.open.length) parts.push(el("div", { class: "card" }, el("p", { class: "card-label", text: T("What {name} asked for", { name: d.name.split(/\s+/)[0] }) }), el("ul", { class: "reqs" }, d.open.map((r) => reqRow(r, true)))));
@@ -449,7 +451,7 @@
     const head = el("div", { class: "d-head" },
       el("div", { class: "d-title" },
         el("button", { class: "btn btn-ghost btn-s back", type: "button", onclick: goBack }, icon("i-back"), "Back to list"),
-        el("h2", { tabindex: "-1", dir: "auto", text: convTitle(d) }),
+        el("h2", { tabindex: "-1", dir: "auto", title: convTitle(d), text: convTitle(d) }),
         el("div", { class: "d-meta" },
           prioChip(d.priority),
           el("span", { class: "chip src", dataset: { s: d.source }, text: srcLabel(d.source) }),
