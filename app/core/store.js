@@ -3,6 +3,7 @@
 "use strict";
 const fs = require("fs");
 const path = require("path");
+const { unrelated } = require("./ai");
 
 const EMPTY = () => ({ v: 1, nextId: 1, nextRid: 1, items: [], reminders: [], kv: {} });
 const MAX_ITEMS = 5000;
@@ -104,7 +105,7 @@ class Store {
       ...Store.row(latest), conv: key, status: open.length ? "open" : "done",
       ready, updating: ready && all.some((i) => i.priority === "pending"),
       priority: known ? known.priority : ready ? (all.find((i) => i.priority !== "pending") || latest).priority : "pending",
-      summary: s ? s.summary : "", headline: s?.headline || "", points: s?.points || [],
+      summary: s ? s.summary : "", headline: s?.headline || "", points: (s?.points || []).filter((p) => !unrelated(p)),
       for_me: direct || !!hit || !!s?.ai_for_me,
       why: direct ? "" : hit ? (hit.why_me === "reply" ? `${hit.sender} replied to you` : `${hit.sender} mentioned you`) : s?.ai_for_me ? s.ai_why || "" : "",
       why_ai: !direct && !hit && !!s?.ai_for_me && !!s.ai_why,

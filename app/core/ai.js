@@ -14,9 +14,10 @@ function prompt(me) {
     "- headline: 3-8 words naming what it's about, e.g. 'Checkout popup broken on staging', 'Banner sizes for the WoW sale'. Not 'Conversation about…', not the chat's name.",
     "- summary: one sentence with the outcome or what is needed now, naming people.",
     "- points: 1-5 short bullets (max 14 words each) with what matters: decisions, asks, deadlines, links or files mentioned, who said what. Skip greetings and chit-chat. [] if the summary already says it all.",
+    "- ONLY WHAT CONCERNS THE RECIPIENT: headline, summary and points cover only what involves the recipient or what they need to know for their own part. Leave out everything else entirely: other people's side talk, links, meetings, files or tasks meant for others, and anything the recipient has no part in. Never write that something is not related to, not for, or doesn't concern the recipient; just leave it out. Fewer points is better than an unrelated one.",
     "- for_me: true if this conversation needs or concerns the recipient: a direct chat; a message that names the recipient, @mentions them or replies to them (lines marked '(to you)'); or something asked of the recipient, of their role (design) or of everyone. false when other people are just talking among themselves.",
     "- needs_me: true only if the recipient has something to do, answer, decide, check or know about in this conversation (a question, a request, a decision, a deadline, a problem, a file or update they're waiting for). false when nothing is needed: small talk, jokes, a short reply like 'not yet' or 'ok', thanks, reactions, greetings, people talking among themselves.",
-    "- In a group chat, 'you' or a task in a message is for the people it @mentions or replies to, not automatically for the recipient. Lines marked 'NOT the recipient' are addressed to other people: report them as what those people were asked or given (e.g. 'Amir gave DSG-86 to Siavash and Mahsa'), and don't make them the recipient's request, reminder or task. Write 'you' only for the recipient.",
+    "- In a group chat, 'you' or a task in a message is for the people it @mentions or replies to, not automatically for the recipient. Lines marked 'NOT the recipient' are addressed to other people: mention them only when they matter to the recipient's own part (e.g. 'Amir gave DSG-86 to Mahsa; you're to help her'), otherwise leave them out, and never make them the recipient's request, reminder or task. Write 'you' only for the recipient.",
     "- why: when for_me, max 6 words saying why, e.g. 'Amir asked you for sizes', 'Ale mentioned you'. Otherwise ''.",
     "- target: only for Figma comments with an attached image: the image is a crop of the design around the comment; the red ring marks where the comment is pinned. Say in max 16 words which element it points at and what change is asked, e.g. 'The orange CTA under the price: make it bigger on mobile'. Otherwise ''.",
     "- tasks: Plane task ids the conversation names, written as PROJECT-NUMBER in capitals, e.g. 'DSG-66', 'IRANVIDEOS-101' (also when written 'IRANVIDEOS101', 'iranvideos 101' or 'dsg66'). [] if none. Never invent one.",
@@ -85,7 +86,7 @@ function parse(content) {
   return {
     summary,
     headline: String(d.headline || "").trim().slice(0, 90) || summary.split(/(?<=[.!?])\s/)[0].slice(0, 90),
-    points: (Array.isArray(d.points) ? d.points : []).map((x) => String(x || "").trim().slice(0, 200)).filter(Boolean).slice(0, 6),
+    points: (Array.isArray(d.points) ? d.points : []).map((x) => String(x || "").trim().slice(0, 200)).filter((x) => x && !unrelated(x)).slice(0, 6),
     for_me: d.for_me === true || d.for_me === "true",
     needs_me: !(d.needs_me === false || d.needs_me === "false"),
     why: String(d.why || "").trim().slice(0, 60),
@@ -156,4 +157,17 @@ async function triageClaude(claude, built, images = []) {
   return parse(r.text);
 }
 
-module.exports = { othersOnly, handlesIn, notPersian, triageClaude, build, parse, parseReminders, offsetISO, normTasks, findTasks, NAMES_PROMPT };
+// a point that only says something isn't the recipient's business is noise: drop it
+const UNRELATED = new RegExp([
+  String.raw`\b(not|isn't|isnt|aren't|wasn't)\s+(related|relevant|meant|addressed)\s+(to|for)\s+(you|the recipient|him|her|[A-Z][a-z]+)\b`,
+  String.raw`\b(unrelated|irrelevant)\s+(to|for)\s+(you|the recipient|him|her|[A-Z][a-z]+)\b`,
+  String.raw`\bnothing to do with\s+(you|the recipient|him|her|[A-Z][a-z]+)\b`,
+  String.raw`\b(doesn't|does not|don't|do not)\s+(concern|involve|affect|apply to)\s+(you|the recipient|him|her|[A-Z][a-z]+)\b`,
+  String.raw`\bnot for (you|the recipient)\b`,
+  String.raw`به\s+(?:[^\s،.]+\s+){1,2}?(?:مربوط|مرتبط)\s+نیست`,
+  String.raw`(?:ربط|ارتباط)(?:ی)?\s+به\s+(?:[^\s،.]+\s+){1,3}?ن(?:دارد|داره)`,
+  String.raw`به\s+(?:[^\s،.]+\s+){1,2}?ربط(?:ی)?\s+ن(?:دارد|داره)`,
+].join("|")); // case-sensitive on purpose: [A-Z][a-z]+ is a person's name, not "the"
+function unrelated(text) { const t = String(text || ""); return UNRELATED.test(t) || UNRELATED.test(t.charAt(0).toLowerCase() + t.slice(1)); }
+
+module.exports = { unrelated, othersOnly, handlesIn, notPersian, triageClaude, build, parse, parseReminders, offsetISO, normTasks, findTasks, NAMES_PROMPT };
