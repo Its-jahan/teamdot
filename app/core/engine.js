@@ -165,8 +165,9 @@ class Engine extends EventEmitter {
     if (!String(ev.body || ev.subject).trim()) return null;
     const fromTempo = !!(ev.priority && ev.summary);
     const hasAI = this.provider() !== "off" && !fromTempo;
-    // a Meet link is for everyone: the team meeting concerns this person whoever it was sent to
-    const meet = meeting.isMeetLink(`${ev.subject || ""} ${ev.body || ""}`);
+    // the daily team meeting's link is for everyone, whoever it was sent to; any other meeting link is only
+    // for the people it's sent to (a Meet link at 22:37 for Mahsa and Amir doesn't invite this person)
+    const meet = meeting.isMeetLink(`${ev.subject || ""} ${ev.body || ""}`) && meeting.isTeamTime(ev.created || this.now());
     const why = this.addressed(ev) || (meet ? "meeting" : "");
     const it = this.store.addItem({
       ...ev, for_me: !!why, why_me: why, meet: meet ? 1 : 0, tasks: ai.findTasks(`${ev.subject || ""} ${ev.body || ""}`, this.planeProjects()),
@@ -218,6 +219,22 @@ class Engine extends EventEmitter {
       this.resplit(); this.retryUnsummarized();
       // today's summaries that came out in the other language are written again, once after this update
       if (!this.store.get("lang_fix_v1")) { this.store.set("lang_fix_v1", true); this.resummarizeToday({ onlyWrongLanguage: true }); }
+    }
+    // 2.10.1: meeting links outside the team-meeting time were taken as everyone's: undo that and summarise those chats again
+    if (!this.store.get("meet_fix_v1")) {
+      this.store.set("meet_fix_v1", true);
+      const keys = new Set();
+      for (const it of this.store.d.items) if (it.meet && !meeting.isTeamTime(it.created)) {
+        this.store.update(it.id, { meet: 0, ...(it.why_me === "meeting" ? { why_me: "", for_me: false } : {}) });
+        keys.add(this.convKey(it));
+      }
+      if (keys.size && this.provider() === "claude") for (const [key, all] of this.store.groups()) {
+        if (!keys.has(key) || !all.some((i) => i.summary) || all.some((i) => i.priority === "pending")) continue;
+        this.store.set(`conv:${key}`, "");
+        this.store.update(all[all.length - 1].id, { priority: "pending" });
+        for (const i of all) this.schedule(i, true, { redo: true });
+      }
+      if (keys.size) this.emit("item", { id: 0 });
     }
     // 2.9.5: group chats Claude took as "for you" although they only @mention other people are corrected, no Claude call
     if (!this.store.get("others_fix_v1")) {
@@ -331,7 +348,7 @@ class Engine extends EventEmitter {
       // in a group that isn't for this person, nothing becomes their request or reminder
       if (last.is_group && !t.for_me && !items.some((i) => i.for_me)) { t.requests = []; t.reminders = []; }
       // the team meeting is everyone's and urgent until it's over; its alarm is the daily team reminder, not a second one
-      const meetNow = items.some((i) => i.meet) || (this.store.convItems(key).some((i) => i.meet) && this.now() < (meeting.today(this.now()) || 0) + 3600);
+      const meetNow = (items.some((i) => i.meet) || this.store.convItems(key).some((i) => i.meet)) && this.now() < (meeting.today(this.now()) || 0) + 3600;
       if (meetNow) {
         t.for_me = true; t.needs_me = true; t.priority = "high"; t.why = t.why || "Team meeting";
         const team = meeting.today(this.now()) || meeting.next(this.now());

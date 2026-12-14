@@ -16,7 +16,8 @@ function prompt(me) {
     "- points: 1-5 short bullets (max 14 words each) with what matters: decisions, asks, deadlines, links or files mentioned, who said what. Skip greetings and chit-chat. [] if the summary already says it all.",
     "- ONLY WHAT CONCERNS THE RECIPIENT: headline, summary and points cover only what involves the recipient or what they need to know for their own part. Leave out everything else entirely: other people's side talk, links, meetings, files or tasks meant for others, and anything the recipient has no part in. Never write that something is not related to, not for, or doesn't concern the recipient; just leave it out. Fewer points is better than an unrelated one.",
     "- for_me: true if this conversation needs or concerns the recipient: a direct chat; a message that names the recipient, @mentions them or replies to them (lines marked '(to you)'); or something asked of the recipient, of their role (design) or of everyone. false when other people are just talking among themselves.",
-    "- The team meeting (a Google Meet / Zoom link, or the daily meeting every workday at 17:00 Yerevan time) is for everyone, the recipient included, whoever the link was sent to: for_me true, needs_me true, priority high, and say it in the summary (e.g. 'Meet link for today's team meeting'). Don't add a reminder for it; the app has one.",
+    "- A message marked (daily team meeting link) is the team's daily meeting (workdays 17:00 Yerevan): it's for everyone, the recipient included, whoever the link was sent to: for_me true, needs_me true, priority high, and say so in the summary (e.g. 'Meet link for today's team meeting'). Don't add a reminder for it; the app has one.",
+    "- Any other meeting or call link is only for the people it's sent to or who are named in it. Never say the recipient is invited, expected or should join unless a message actually invites them (sent to them, @mentions them, or names them). Don't guess from being in the group.",
     "- needs_me: true only if the recipient has something to do, answer, decide, check or know about in this conversation (a question, a request, a decision, a deadline, a problem, a file or update they're waiting for). false when nothing is needed: small talk, jokes, a short reply like 'not yet' or 'ok', thanks, reactions, greetings, people talking among themselves.",
     "- In a group chat, 'you' or a task in a message is for the people it @mentions or replies to, not automatically for the recipient. Lines marked 'NOT the recipient' are addressed to other people: mention them only when they matter to the recipient's own part (e.g. 'Amir gave DSG-86 to Mahsa; you're to help her'), otherwise leave them out, and never make them the recipient's request, reminder or task. Write 'you' only for the recipient.",
     "- why: when for_me, max 6 words saying why, e.g. 'Amir asked you for sizes', 'Ale mentioned you'. Otherwise ''.",
@@ -130,7 +131,8 @@ function build(items, me, earlier, notes = [], openRequests = [], { lang, names 
   const lines = [];
   for (const it of [...items].reverse()) { // keep the newest when the conversation is long
     // in a group, who a message is for: the recipient, or other people it @mentions
-    const to = it.is_group && (it.why_me === "reply" || it.why_me === "mention") ? " (to you)"
+    const to = it.meet ? " (daily team meeting link: for everyone, you included)"
+      : it.is_group && (it.why_me === "reply" || it.why_me === "mention") ? " (to you)"
       : othersOnly(it, names) ? ` (to ${handlesIn(it).map((x) => "@" + x).join(", ")}, NOT the recipient)`
       : it.reply_to ? ` (reply to ${esc(it.reply_to)})` : "";
     const one = `[${offsetISO(it.created, tz)}] ${esc(it.sender)}${to}${it.subject ? ` — ${esc(it.subject)}` : ""}: ${esc(it.body).slice(0, 3000)}${it.shot ? " [image attached: the design around this comment]" : ""}`;

@@ -31,7 +31,12 @@ function today(nowSec, team = TEAM) {
   const p = partsIn(nowSec * 1000, team.tz);
   return team.days.includes(p.wd) ? zoned(p.y, p.m, p.d, team.hour, team.minute, team.tz) / 1000 : null;
 }
+// a link counts as the daily team meeting only around its time: on a workday, from 2 hours before until 1 hour after
+function isTeamTime(sec, team = TEAM) {
+  const t = today(sec, team);
+  return t != null && sec >= t - 2 * 3600 && sec <= t + 3600;
+}
 const MEET = /\bmeet\.google\.com\/[a-z0-9-]{3,}|\b[a-z0-9-]*\.?zoom\.us\/(j|my)\/\S+|\bteams\.microsoft\.com\/l\/meetup-join\//i;
 function isMeetLink(text) { return MEET.test(String(text || "")); }
 
-module.exports = { TEAM, next, today, isMeetLink, partsIn, zoned };
+module.exports = { TEAM, next, today, isTeamTime, isMeetLink, partsIn, zoned };
